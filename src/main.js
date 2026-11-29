@@ -17,7 +17,8 @@ import { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, 
 import { planInicial, completarPlan, a8, esAuxiliar, parametrosDe, RUBROS, RUBRO, PARAMETROS, nivelDe } from './puc.js';
 import { libroVentas, ventasPorCliente, ventasPorProducto, libroCompras, comprasPorProveedor, flujoEfectivo, cambiosPatrimonio, flujoCaja, enlacesPagos, CATEGORIAS_CAJA, auxiliarGeneral, hojasAuxiliarGeneral } from './reportes.js';
 import { xlsx } from './xlsx.js';
-import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar } from './conciliacion.js';
+import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar, cuentaSugerida } from './conciliacion.js';
+import { sugerirMapa, faltanEnMapa, leerConMapa, valorMov, ACCIONES, accionesPara, accionSugerida, cruzarPorAntiguedad, erroresMov, documentoMov, docVigente } from './banco.js';
 import { leerXlsx } from './xlsxleer.js';
 import { TIPOS_ACTIVO_DEF, tiposActivo, depreciable, costoTotal, mesSig, finDeMes, cuentasActivo, tablaDepreciacion, mesesContabilizados, estadoActivo, cuotasDelMes, lineasDepreciacion, erroresActivo } from './activos.js';
 import { conVersion, inactiva, usosCuenta, trasladarLocal, manejaCartera, carteraComprobantes } from './cuentas.js';
@@ -224,7 +225,7 @@ const MENU = [
   { t: 'Ventas', i: 'ventas', l: [['FV', 'Facturas'], ['NC', 'Notas crédito'], ['ND', 'Notas débito'], ['cotizaciones', 'Cotizaciones'], ['RC', 'Recibos de caja'], ['cartera', 'Cartera']] },
   { t: 'Compras y gastos', i: 'compras', l: [['compras/FC', 'Facturas de proveedor'], ['compras/DS', 'Documentos soporte'], ['compras/NA', 'Notas de ajuste al DS'], ['compras/CE', 'Comprobantes de egreso'], ['cxp', 'Cuentas por pagar']] },
   { t: 'Nómina', i: 'nomina', l: [['nomina', 'Liquidaciones de nómina'], ['nominapagos', 'Pagos de nómina'], ['nominapasivos', 'Seguridad social y prestaciones'], ['nominae', 'Nómina electrónica'], ['empleados', 'Empleados'], ['nominacfg', 'Configuración de nómina']] },
-  { t: 'Contabilidad', i: 'conta', l: [['comprobantes', 'Comprobantes contables'], ['conciliacion', 'Conciliación bancaria'], ['activos', 'Activos fijos'], ['cierre', 'Cierre contable']] },
+  { t: 'Contabilidad', i: 'conta', l: [['comprobantes', 'Comprobantes contables'], ['movbanco', 'Movimientos del banco'], ['conciliacion', 'Conciliación bancaria'], ['activos', 'Activos fijos'], ['cierre', 'Cierre contable']] },
   { k: 'informes', t: 'Informes', i: 'informes' },
   { t: 'Inventario', i: 'inventario', l: [['productos', 'Productos y servicios'], ['existencias', 'Existencias'], ['kardex', 'Kardex'], ['ajustesinv', 'Ajustes de inventario'], ['traslados', 'Traslados entre bodegas']] },
   { t: 'Operación', i: 'operacion', op: true, k: 'operacion' },
@@ -365,6 +366,7 @@ function route() {
     if (v === 'puc') return vPuc(m);
     if (v === 'comprobantes') return vComprobantes(m);
     if (v === 'conciliacion') return vConciliacion(m);
+    if (v === 'movbanco') return vMovBanco(m);
     if (v === 'activos') return vActivos(m);
     if (v === 'activo') return vActivo(m, arg);
     if (v === 'activonuevo') return vActivoForm(m);
@@ -2742,6 +2744,264 @@ function pintarConciliacion() {
     ['Saldo final del libro auxiliar', nCsv(e.saldoLibros)], ['(+) Notas crédito del banco sin contabilizar', nCsv(e.ncBanco)], ['(−) Notas débito del banco sin contabilizar', nCsv(-e.ndBanco)], ['Saldo conciliado según libros', nCsv(e.segunLibros)], ['Diferencia', nCsv(e.diferencia)], [],
     ['Partida', 'Fecha', 'Tipo', 'Valor'],
     ...e.pendL.map(x => [x.ref, x.fecha, 'Solo en libros', nCsv(x.valor)]), ...e.pendB.map(b => [`${b.descripcion} ${b.referencia || ''}`.trim(), b.fecha, 'Solo en el banco', nCsv(valorBanco(b))])]));
+}
+
+/* ---------- Movimientos del banco ---------- */
+// Se sube el archivo del banco, se confirman las columnas y cada movimiento se contabiliza (egreso, recibo de caja o comprobante).
+// Cada movimiento es una fila de movimientos_banco (supabase/051_movimientos_banco.sql), aparte de la conciliación bancaria.
+const movsBanco = () => S.d?.movimientos_banco || [];
+const faltaSqlMB = e => /movimientos_banco/.test(e.message) && /exist|schema|relation|find|column/i.test(e.message) ? new Error('Falta correr en Supabase el archivo supabase/051_movimientos_banco.sql para guardar los movimientos del banco.') : e;
+const bmOpc = { cuenta: '', periodo: '', ver: 'pend', sel: {}, mapa: null, rows: null, archivo: '', m: null };
+const MAPA_KEY = 'agasoft-mapa-banco';
+const mapaGuardado = cta => { try { return JSON.parse(localStorage.getItem(MAPA_KEY) || '{}')[`${S.eid}|${cta}`] || null; } catch (_) { return null; } };
+const guardarMapa = (cta, m) => { try { const t = JSON.parse(localStorage.getItem(MAPA_KEY) || '{}'); t[`${S.eid}|${cta}`] = m; localStorage.setItem(MAPA_KEY, JSON.stringify(t)); } catch (_) { /* sin almacenamiento */ } };
+const terTxt = t => t ? `${t.nombre} · ${fmtNit(t.numero)}` : '';
+const terDeTxt = v => { const s = String(v || '').trim(); if (!s) return ''; return S.d.terceros.find(t => terTxt(t) === s)?.id || S.d.terceros.find(t => String(t.numero) === s.replace(/\D/g, '') && s.replace(/\D/g, ''))?.id || ''; };
+const sinDigitos = s => String(s || '').toLowerCase().replace(/[0-9]/g, '').replace(/\s+/g, ' ').trim();
+// Documentos que pueden contabilizar un movimiento; 'libro' = cualquier documento ya contabilizado (cuando el movimiento ya estaba registrado).
+const docsBanco = () => ({ compras: compras(), documentos: S.d.documentos || [], comprobantes: comps(), libro: [...new Set(movs().map(x => x.doc_id).filter(Boolean))].map(id => ({ id })) });
+const refDocBanco = (t, d) => t === 'libro' ? d.ref : t === 'compras' ? `CE ${d.numero}` : t === 'documentos' ? nomDoc(d) : nomComp(d);
+const hrefDocBanco = x => { const t = x.t === 'libro' ? (compraById(x.id) ? 'compras' : S.d.documentos.some(d => d.id === x.id) ? 'documentos' : comps().some(c => c.id === x.id) ? 'comprobantes' : '') : x.t; return t === 'compras' ? '#/compra/' + x.id : t === 'documentos' ? '#/doc/' + x.id : t === 'comprobantes' ? '#/comp/' + x.id : '#/auxiliar'; };
+// Pendientes (cartera o cuentas por pagar) del tercero para el cruce.
+const pendBanco = (accion, tid) => !tid || !ACCIONES[accion]?.cruza ? [] : carteraViva(ACCIONES[accion].cruza).filter(x => x.tercero_id === tid && x.saldo > 0.009);
+
+function vMovBanco(m) {
+  bmOpc.m = m;
+  const bancos = cuentasAux().filter(c => esCuentaBanco(c.codigo));
+  const cab = `<header class="vhead"><div><h2>Movimientos del banco</h2><p class="sub">Sube el archivo del banco y contabiliza cada movimiento: gasto directo, pago a proveedor, pago de cliente o comprobante contable.</p></div></header>`;
+  if (!bancos.length) { m.innerHTML = cab + '<p class="muted">No hay cuentas de bancos (auxiliares de 1110 o 1120) en el plan de cuentas. Créalas en Plan de cuentas.</p>'; return; }
+  if (!bancos.some(c => c.codigo === bmOpc.cuenta)) bmOpc.cuenta = bancos[0].codigo;
+  if (!bmOpc.periodo) bmOpc.periodo = hoy().slice(0, 7);
+  m.innerHTML = cab + `<div class="row filters"><div class="grow"><label for="bmCta">Cuenta de banco</label><select id="bmCta">${bancos.map(c => `<option value="${c.codigo}" ${c.codigo === bmOpc.cuenta ? 'selected' : ''}>${c.codigo} · ${esc(c.nombre)}</option>`).join('')}</select></div>
+      <div><label for="bmMes">Mes</label><input id="bmMes" type="month" value="${bmOpc.periodo}"></div>
+      <div class="row"><label class="btn primary">Subir archivo del banco<input type="file" id="bmFile" accept=".xlsx,.csv,text/csv" hidden></label><button id="bmPlt" class="ghost">Plantilla</button></div></div>
+    <section id="bmMap" class="stack"></section><section id="bmOut" class="stack"></section>
+    <datalist id="bmTer">${[...S.d.terceros].sort((a, b) => a.nombre.localeCompare(b.nombre)).map(t => `<option value="${esc(terTxt(t))}"></option>`).join('')}</datalist>
+    <datalist id="ctasBM">${optsLista(cuentasAux())}</datalist>`;
+  $('bmCta').onchange = () => { bmOpc.cuenta = $('bmCta').value; bmOpc.sel = {}; vMovBanco(m); };
+  $('bmMes').onchange = () => { if ($('bmMes').value) { bmOpc.periodo = $('bmMes').value; bmOpc.sel = {}; pintarMovBanco(); } };
+  $('bmPlt').onclick = () => descargar('plantilla-movimientos-banco.csv', csvTxt([['Fecha', 'Descripción', 'Referencia', 'Entradas', 'Salidas'], ['02/11/2026', 'Transferencia cliente 900123456', '0398', '5200000', ''], ['05/11/2026', 'Pago proveedor 800456789', '', '', '1800000'], ['30/11/2026', 'GMF 4 x 1.000', '', '', '43080']]), false);
+  $('bmFile').onchange = async ev => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    try {
+      let rows;
+      if (/\.xlsx$/i.test(f.name)) rows = await leerXlsx(await f.arrayBuffer());
+      else { let txt = await f.text(); if (txt.includes(String.fromCharCode(0xfffd))) txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer()); rows = parseCSV(txt); }
+      if (!rows.length) throw new Error('El archivo está vacío.');
+      const g = mapaGuardado(bmOpc.cuenta), sug = sugerirMapa(rows);
+      // El mapa de la última vez sirve si la fila de títulos es la misma; si no, el sugerido.
+      bmOpc.rows = rows; bmOpc.archivo = f.name;
+      bmOpc.mapa = g && JSON.stringify((rows[g.fila] || []).map(String)) === JSON.stringify(g.titulos || []) ? { ...g } : sug;
+      pintarMapaBanco();
+    } catch (er) { fail(er); }
+  };
+  pintarMapaBanco(); pintarMovBanco();
+}
+
+// Paso 1: confirmar las columnas del archivo.
+function pintarMapaBanco() {
+  const box = $('bmMap'); if (!box) return;
+  const rows = bmOpc.rows, mp = bmOpc.mapa;
+  if (!rows || !mp) { box.innerHTML = ''; return; }
+  const head = rows[mp.fila] || [], ncol = Math.max(...rows.slice(0, 40).map(r => r.length));
+  const nomCol = i => `${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ''} · ${String(head[i] ?? '').trim() || '(sin título)'}`;
+  const selCol = (k, label, opcional) => `<div><label for="bm_${k}">${label}</label><select id="bm_${k}" data-mk="${k}"><option value="-1">${opcional ? '(no tiene)' : '— Escoge —'}</option>${Array.from({ length: ncol }, (_, i) => `<option value="${i}" ${mp[k] === i ? 'selected' : ''}>${esc(nomCol(i))}</option>`).join('')}</select></div>`;
+  const r = leerConMapa(rows, mp), falta = faltanEnMapa(mp);
+  const ent = r2(r.lineas.reduce((s, b) => s + num(b.credito), 0)), sal = r2(r.lineas.reduce((s, b) => s + num(b.debito), 0));
+  const meses = [...new Set(r.lineas.map(b => b.fecha.slice(0, 7)))].sort();
+  box.innerHTML = `<section class="panel stack"><div class="vhead"><div><h3>Columnas del archivo</h3><p class="hint">${esc(bmOpc.archivo)} · confirma qué trae cada columna. Queda guardado para la próxima vez con esta cuenta.</p></div><button id="bmMapX" class="ghost">Cancelar</button></div>
+    <div class="row filters"><div><label for="bm_fila">Fila de los títulos</label><select id="bm_fila">${rows.slice(0, 30).map((f, i) => `<option value="${i}" ${i === mp.fila ? 'selected' : ''}>${i + 1}: ${esc(f.filter(x => String(x).trim()).slice(0, 4).join(' | ').slice(0, 60))}</option>`).join('')}</select></div>
+      <div><label>¿Cómo vienen los valores?</label><div class="seg" role="tablist"><button type="button" data-modo="dos" aria-selected="${mp.modo === 'dos'}">Entradas y salidas en columnas separadas</button><button type="button" data-modo="signo" aria-selected="${mp.modo === 'signo'}">Una columna con + y −</button></div></div></div>
+    <div class="grid3">${selCol('fecha', 'Fecha')}${selCol('descripcion', 'Descripción', true)}${selCol('referencia', 'Referencia', true)}
+      ${mp.modo === 'dos' ? selCol('entrada', 'Entradas (consignaciones, abonos)', true) + selCol('salida', 'Salidas (retiros, pagos, cargos)', true) : selCol('valor', 'Valor (+ entra, − sale)')}
+      <div><label class="bm-todos"><input type="checkbox" id="bm_inv" ${mp.invertir ? 'checked' : ''}> ${mp.modo === 'dos' ? 'Las columnas vienen al revés' : 'El signo viene al revés (− entra, + sale)'}</label></div></div>
+    ${falta.length ? `<p class="err">Falta escoger ${falta.join(' y ')}.</p>` : `
+    <section class="kpis"><div class="kpi"><span>Movimientos</span><b>${r.lineas.length}</b></div><div class="kpi"><span>Entradas</span><b class="mono">${money(ent)}</b></div><div class="kpi"><span>Salidas</span><b class="mono">${money(sal)}</b></div><div class="kpi"><span>Meses</span><b>${meses.length}</b><small>${meses.map(mesTxt).join(', ')}</small></div></section>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Descripción</th><th>Referencia</th><th class="r">Entra</th><th class="r">Sale</th></tr></thead><tbody>
+      ${r.lineas.slice(0, 8).map(b => `<tr><td class="nowrap">${fCor(b.fecha)}</td><td>${esc(b.descripcion)}</td><td>${esc(b.referencia)}</td><td class="r mono">${b.credito ? money(b.credito) : ''}</td><td class="r mono">${b.debito ? money(b.debito) : ''}</td></tr>`).join('')}
+      ${r.lineas.length > 8 ? `<tr><td colspan="5" class="muted">… y ${r.lineas.length - 8} más</td></tr>` : ''}</tbody></table></div>
+    ${r.errores.length ? `<p class="hint">${r.errores.length} filas no se toman: ${esc(r.errores.slice(0, 3).join(' '))}</p>` : ''}
+    <div class="row end"><button id="bmCargar" class="primary" ${r.lineas.length ? '' : 'disabled'}>Cargar ${r.lineas.length} movimientos</button></div>`}</section>`;
+  const repintar = () => pintarMapaBanco();
+  $('bmMapX').onclick = () => { bmOpc.rows = bmOpc.mapa = null; repintar(); };
+  $('bm_fila').onchange = () => { const f = Number($('bm_fila').value); bmOpc.mapa = { ...sugerirMapa(rows, f), modo: mp.modo, invertir: mp.invertir }; if (bmOpc.mapa.modo === 'dos' && bmOpc.mapa.entrada < 0 && bmOpc.mapa.salida < 0 && bmOpc.mapa.valor >= 0) bmOpc.mapa.modo = 'signo'; repintar(); };
+  box.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { mp.modo = b.dataset.modo; repintar(); });
+  box.querySelectorAll('[data-mk]').forEach(s => s.onchange = () => { mp[s.dataset.mk] = Number(s.value); repintar(); });
+  $('bm_inv').onchange = () => { mp.invertir = $('bm_inv').checked; repintar(); };
+  if ($('bmCargar')) $('bmCargar').onclick = async () => {
+    try {
+      $('bmCargar').disabled = true;
+      guardarMapa(bmOpc.cuenta, { ...mp, titulos: (rows[mp.fila] || []).map(String) });
+      const res = await cargarLineasBanco(bmOpc.cuenta, r.lineas);
+      bmOpc.rows = bmOpc.mapa = null;
+      if (res.meses.length && !res.meses.includes(bmOpc.periodo)) bmOpc.periodo = res.meses[0];
+      vMovBanco(bmOpc.m);
+      toast(`${res.nuevas} movimientos cargados${res.repetidas ? `; ${res.repetidas} ya estaban` : ''}.`);
+    } catch (er) { fail(er); if ($('bmCargar')) $('bmCargar').disabled = false; }
+  };
+}
+// Guarda los movimientos nuevos de la cuenta (sin repetir los que ya estaban).
+async function cargarLineasBanco(cuenta, lineas) {
+  const igual = (a, b) => a.fecha === b.fecha && r2(a.debito) === r2(b.debito) && r2(a.credito) === r2(b.credito) && String(a.descripcion || '') === String(b.descripcion || '') && String(a.referencia || '') === String(b.referencia || '');
+  const ya = movsBanco().filter(x => x.cuenta === cuenta), usadas = new Set(), add = [];
+  let repetidas = 0;
+  // Dentro del mismo archivo dos movimientos iguales son dos (p. ej. dos GMF del mismo valor el mismo día): solo se quitan los que ya estaban.
+  for (const b of lineas) { const i = ya.findIndex((x, k) => !usadas.has(k) && igual(x, b)); if (i >= 0) { usadas.add(i); repetidas++; } else add.push(b); }
+  if (add.length) {
+    try { await store.saveMany('movimientos_banco', add.map(b => ({ empresa_id: S.eid, cuenta, fecha: b.fecha, descripcion: b.descripcion || '', referencia: b.referencia || '', debito: r2(b.debito), credito: r2(b.credito), archivo: bmOpc.archivo || '' }))); }
+    catch (e) { throw faltaSqlMB(e); }
+    await cargarEmpresa();
+  }
+  return { nuevas: add.length, repetidas, meses: [...new Set(lineas.map(b => b.fecha.slice(0, 7)))].sort() };
+}
+
+// Lo que se escogió para cada movimiento: lo que el usuario cambió, o lo sugerido (por lo que se hizo antes con una descripción igual, el NIT o la descripción).
+function selBanco(b, previos) {
+  if (bmOpc.sel[b.id]) return bmOpc.sel[b.id];
+  const prev = previos.get(sinDigitos(b.descripcion));
+  const porNit = (`${b.descripcion} ${b.referencia}`.match(/\b(\d{6,10})\b/g) || []).map(n => S.d.terceros.find(t => String(t.numero) === n)?.id).find(Boolean) || '';
+  const acc = prev && accionesPara(b).includes(prev.accion) ? prev.accion : accionSugerida(b);
+  const s = { accion: acc, tercero_id: porNit || prev?.tercero_id || '', cuenta: prev?.cuenta || (ACCIONES[acc].cuenta ? cuentaSugerida(b, S.d.cuentas) : ''), cruces: null };
+  return (bmOpc.sel[b.id] = s);
+}
+// Cruce efectivo: el escogido a mano o el automático por antigüedad.
+const crucesDe = (b, s) => s.cruces || cruzarPorAntiguedad(pendBanco(s.accion, s.tercero_id), Math.abs(valorMov(b))).cruces;
+
+function pintarMovBanco() {
+  const out = $('bmOut'); if (!out) return;
+  const cuenta = bmOpc.cuenta, p = bmOpc.periodo, deCuenta = movsBanco().filter(x => x.cuenta === cuenta);
+  const docs = docsBanco(), lin = deCuenta.filter(b => String(b.fecha).slice(0, 7) === p);
+  // Lo que ya se hizo antes con cada descripción (en cualquier mes de la cuenta) sirve de sugerencia.
+  const previos = new Map(); for (const b of deCuenta) if (b.reg && docVigente(b, docs)) previos.set(sinDigitos(b.descripcion), b.reg);
+  const estado = b => docVigente(b, docs) ? 'hecho' : 'pend';
+  // Posible duplicado: un movimiento del libro de la cuenta por el mismo valor y fecha cercana que no venga ya de otro movimiento del banco.
+  const libro = movimientosLibro(movs(), cuenta), docsAqui = new Set(deCuenta.filter(b => docVigente(b, docs)).map(b => b.doc.id));
+  const yaEnLibros = b => libro.find(x => !docsAqui.has(x.doc_id) && Math.abs(x.valor - valorMov(b)) < 0.005 && Math.abs((new Date(x.fecha) - new Date(b.fecha)) / 864e5) <= 3);
+  const cuenta_ = k => lin.filter(b => estado(b) === k).length;
+  const lista = lin.filter(b => bmOpc.ver === 'todos' || (bmOpc.ver === 'pend' ? estado(b) === 'pend' : estado(b) !== 'pend')).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const ent = r2(lin.reduce((s, b) => s + num(b.credito), 0)), sal = r2(lin.reduce((s, b) => s + num(b.debito), 0));
+  if (!lin.length) { out.innerHTML = `<section class="panel"><p class="muted">No hay movimientos del banco de ${mesTxt(p)} en ${esc(cuenta)}. Sube el archivo del banco (Excel o CSV).</p></section>`; return; }
+  const fila = b => {
+    const st = estado(b), v = valorMov(b);
+    const cab = `<div class="bm-cab"><span class="bm-fecha mono">${fCor(b.fecha)}</span><span class="bm-desc">${esc(b.descripcion || 'Movimiento del banco')}${b.referencia ? ` <span class="muted">${esc(b.referencia)}</span>` : ''}</span><b class="bm-val mono ${v > 0 ? 'entra' : 'sale'}">${v > 0 ? '+' : '−'} ${money(Math.abs(v))}</b></div>`;
+    if (st === 'hecho') return `<div class="bm-mov hecho">${cab}<div class="bm-ok"><span class="tag ok">${b.doc.t === 'libro' ? 'Ya estaba en libros' : 'Contabilizado'}</span> <a class="mono" href="${hrefDocBanco(b.doc)}">${esc(b.doc.ref)}</a> <span class="muted">${esc(ACCIONES[b.reg?.accion]?.nombre || '')}${b.reg?.tercero_id ? ' · ' + esc(terc(b.reg.tercero_id)?.nombre || '') : ''}</span>${b.doc.t === 'libro' ? ` <button type="button" class="ghost sm" data-bund="${esc(b.id)}" title="No era ese: volver a por contabilizar">Deshacer</button>` : ''}</div></div>`;
+    const s = selBanco(b, previos), a = ACCIONES[s.accion], dup = yaEnLibros(b);
+    let detalle = '';
+    if (a.cuenta) detalle = `<label>Cuenta</label><input data-bk="cuenta" list="ctasBM" class="mono" autocomplete="off" value="${esc(s.cuenta || '')}" placeholder="Código o nombre" aria-label="Cuenta" title="${esc(s.cuenta ? nomCta(s.cuenta) : '')}">${s.cuenta ? `<small class="muted">${esc(nomCta(s.cuenta))}</small>` : ''}`;
+    else {
+      const pend = pendBanco(s.accion, s.tercero_id), cr = crucesDe(b, s), tot = r2(cr.reduce((t, x) => t + num(x.valor), 0)), resto = r2(Math.abs(v) - tot);
+      detalle = `<label>${s.accion === 'cliente' ? 'Facturas que paga' : 'Facturas de compra que paga'}</label>` + (!s.tercero_id ? '<span class="muted">Escoge el tercero</span>' : `<button type="button" class="ghost sm bm-cruce" data-bcr="${esc(b.id)}" title="Cambiar el cruce">${cr.length ? esc(cr.map(x => pend.find(y => y.id === x.id)?.doc?.split(' · ')[0] || '').join(', ')) : pend.length ? 'Sin cruce' : 'Sin documentos pendientes'}${resto > 0.009 ? ` · anticipo ${money(resto)}` : ''} ✎</button>`);
+    }
+    return `<div class="bm-mov" data-b="${esc(b.id)}"><input type="checkbox" class="bm-chk" data-bchk ${bmOpc.marcadas?.has(b.id) ? 'checked' : ''} aria-label="Marcar">${cab}
+      <div class="seg bm-acc">${accionesPara(b).map(k => `<button type="button" data-bacc="${k}" aria-selected="${s.accion === k}" title="Se hace ${esc(ACCIONES[k].doc.toLowerCase())}">${esc(ACCIONES[k].nombre)}</button>`).join('')}</div>
+      ${dup ? `<p class="hint bm-dup">¿Ya registrado? <b class="mono">${esc(dup.ref)}</b> por el mismo valor. <button type="button" class="ghost sm" data-bdup="${esc(b.id)}" data-did="${esc(dup.doc_id)}" data-ref="${esc(dup.ref)}">Es ese</button></p>` : ''}
+      <div class="bm-campos"><div><label>Tercero</label><input data-bk="tercero" list="bmTer" autocomplete="off" value="${esc(terTxt(terc(s.tercero_id)))}" placeholder="Nombre o NIT" aria-label="Tercero"></div>
+        <div>${detalle}</div>
+        <div class="bm-btns"><span class="muted">${esc(a.doc)}</span><button type="button" class="primary sm" data-bok="${esc(b.id)}">Contabilizar</button><button type="button" class="ghost sm" data-bx="${esc(b.id)}" aria-label="Quitar movimiento" title="Quitar este movimiento">✕</button></div></div></div>`;
+  };
+  out.innerHTML = `<section class="kpis"><div class="kpi"><span>Entradas</span><b class="mono">${money(ent)}</b></div><div class="kpi"><span>Salidas</span><b class="mono">${money(sal)}</b></div>
+      <button type="button" class="kpi ${bmOpc.ver === 'pend' ? 'on' : ''}" data-ver="pend"><span>Por contabilizar</span><b>${cuenta_('pend')}</b></button>
+      <button type="button" class="kpi ${bmOpc.ver === 'hechos' ? 'on' : ''}" data-ver="hechos"><span>Contabilizados</span><b>${cuenta_('hecho')}</b></button>
+      <button type="button" class="kpi total ${bmOpc.ver === 'todos' ? 'on' : ''}" data-ver="todos"><span>Todos</span><b>${lin.length}</b></button></section>
+    <section class="panel stack"><div class="vhead"><div><h3>${mesTxt(p)} · ${esc(cuenta)} ${esc(nomCta(cuenta))}</h3><p class="hint">Escoge qué es cada movimiento, el tercero y la cuenta (o las facturas que cruza) y dale Contabilizar. Toda línea contable lleva el tercero que escojas.</p></div>
+      <div class="row">${cuenta_('pend') && bmOpc.ver !== 'hechos' ? '<label class="bm-todos"><input type="checkbox" id="bmChkAll"> Marcar todos</label>' : ''}<button id="bmTodos" class="primary" ${cuenta_('pend') ? '' : 'disabled'}>Contabilizar marcados</button></div></div>
+      <div class="bm-lista">${lista.map(fila).join('') || `<p class="muted">${bmOpc.ver === 'pend' ? 'Todo está contabilizado. ✓' : 'Nada por mostrar.'}</p>`}</div></section>`;
+  bmOpc.marcadas ||= new Set();
+  out.querySelectorAll('[data-ver]').forEach(x => x.onclick = () => { bmOpc.ver = x.dataset.ver; pintarMovBanco(); });
+  const linea = id => lin.find(b => b.id === id);
+  if ($('bmChkAll')) $('bmChkAll').onchange = () => { out.querySelectorAll('[data-bchk]').forEach(x => { x.checked = $('bmChkAll').checked; const id = x.closest('[data-b]').dataset.b; if (x.checked) bmOpc.marcadas.add(id); else bmOpc.marcadas.delete(id); }); };
+  out.querySelectorAll('[data-bchk]').forEach(x => x.onchange = () => { const id = x.closest('[data-b]').dataset.b; if (x.checked) bmOpc.marcadas.add(id); else bmOpc.marcadas.delete(id); });
+  out.querySelectorAll('[data-bacc]').forEach(x => x.onclick = () => {
+    const b = linea(x.closest('[data-b]').dataset.b), s = selBanco(b, previos); s.accion = x.dataset.bacc; s.cruces = null;
+    if (ACCIONES[s.accion].cuenta && !s.cuenta) s.cuenta = cuentaSugerida(b, S.d.cuentas);
+    pintarMovBanco();
+  });
+  out.querySelectorAll('[data-bk]').forEach(x => x.onchange = () => {
+    const b = linea(x.closest('[data-b]').dataset.b), s = selBanco(b, previos);
+    if (x.dataset.bk === 'cuenta') { s.cuenta = x.value.trim().split(' ')[0]; x.title = nomCta(s.cuenta); return; }
+    const tid = terDeTxt(x.value);
+    if (x.value.trim() && !tid) { toast('Ese tercero no existe. Escógelo de la lista o créalo en Terceros.', true); return; }
+    s.tercero_id = tid; s.cruces = null; pintarMovBanco();
+  });
+  out.querySelectorAll('[data-bcr]').forEach(x => x.onclick = () => dialogoCruceBanco(linea(x.dataset.bcr), selBanco(linea(x.dataset.bcr), previos)));
+  out.querySelectorAll('[data-bx]').forEach(x => x.onclick = async () => {
+    try { await store.remove('movimientos_banco', x.dataset.bx); S.d.movimientos_banco = movsBanco().filter(b => b.id !== x.dataset.bx); pintarMovBanco(); } catch (er) { fail(faltaSqlMB(er)); }
+  });
+  out.querySelectorAll('[data-bdup]').forEach(x => x.onclick = async () => {
+    try { await marcarMovBanco(x.dataset.bdup, { doc: { t: 'libro', id: x.dataset.did, ref: x.dataset.ref }, reg: null }); toast('Marcado como ya registrado.'); pintarMovBanco(); } catch (er) { fail(er); }
+  });
+  out.querySelectorAll('[data-bund]').forEach(x => x.onclick = async () => {
+    try { await marcarMovBanco(x.dataset.bund, { doc: null, reg: null }); pintarMovBanco(); } catch (er) { fail(er); }
+  });
+  out.querySelectorAll('[data-bok]').forEach(x => x.onclick = async () => {
+    x.disabled = true;
+    try { const r = await contabilizarBanco(cuenta, linea(x.dataset.bok), selBanco(linea(x.dataset.bok), previos)); await cargarEmpresa(); toast(`Contabilizado: ${r}.`); pintarMovBanco(); }
+    catch (er) { fail(er); x.disabled = false; }
+  });
+  $('bmTodos').onclick = async () => {
+    const ids = lista.filter(b => bmOpc.marcadas.has(b.id) && estado(b) === 'pend').map(b => b.id);
+    if (!ids.length) return fail(new Error('Marca los movimientos que vas a contabilizar.'));
+    $('bmTodos').disabled = true;
+    let ok = 0; const errs = [];
+    for (const id of ids) {
+      const b = movsBanco().find(x => x.id === id);
+      try { await contabilizarBanco(cuenta, b, selBanco(b, previos)); ok++; bmOpc.marcadas.delete(id); await cargarEmpresa(); }
+      catch (er) { errs.push(`${fCor(b.fecha)} ${b.descripcion || ''}: ${er.message}`); }
+    }
+    pintarMovBanco();
+    if (errs.length) toast(`${ok} contabilizados. ${errs.length} con problemas: ${errs.slice(0, 2).join(' · ')}`, true); else toast(`${ok} movimientos contabilizados.`);
+  };
+}
+
+// Escoger a mano las facturas que cruza un pago (lo que no se cruce queda como anticipo).
+function dialogoCruceBanco(b, s) {
+  const pend = pendBanco(s.accion, s.tercero_id), v = Math.abs(valorMov(b)), cr = crucesDe(b, s);
+  const val = id => cr.find(x => x.id === id)?.valor || '';
+  const f = dialogo(`<h2>${s.accion === 'cliente' ? 'Facturas que paga' : 'Facturas de compra que se pagan'}</h2><p class="hint">${esc(terc(s.tercero_id)?.nombre)} · movimiento de <b class="mono">${money(v)}</b>. Lo que no cruces queda como anticipo.</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Documento</th><th>Vence</th><th class="r">Saldo</th><th class="r">Cruzar</th><th></th></tr></thead><tbody>
+      ${pend.map(x => `<tr><td>${esc(x.doc)}</td><td class="nowrap">${fCor(x.vence || x.fecha)}</td><td class="r mono">${money(x.saldo)}</td><td><input type="number" step="0.01" min="0" max="${x.saldo}" class="r mono w-val" data-dcr="${esc(x.id)}" value="${val(x.id)}"></td><td><button type="button" class="ghost sm" data-dtodo="${esc(x.id)}" data-saldo="${x.saldo}">Todo</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Este tercero no tiene documentos pendientes: todo queda como anticipo.</td></tr>'}
+    </tbody></table></div><p id="dcrSum" class="hint"></p>${pie('Usar este cruce')}`, () => {
+    const nuevos = [...f.querySelectorAll('[data-dcr]')].map(i => ({ id: i.dataset.dcr, valor: r2(num(i.value)) })).filter(x => x.valor > 0);
+    const tot = r2(nuevos.reduce((t, x) => t + x.valor, 0));
+    if (tot > v + 0.009) throw new Error(`Lo que cruzas (${money(tot)}) supera el movimiento (${money(v)}).`);
+    for (const x of nuevos) { const p = pend.find(y => y.id === x.id); if (x.valor > p.saldo + 0.009) throw new Error(`${p.doc}: supera su saldo (${money(p.saldo)}).`); }
+    s.cruces = nuevos; pintarMovBanco();
+  });
+  const sum = () => { const t = r2([...f.querySelectorAll('[data-dcr]')].reduce((a, i) => a + num(i.value), 0)); $('dcrSum').textContent = `Cruzas ${money(t)}${v - t > 0.009 ? ` · anticipo ${money(r2(v - t))}` : ''}${t - v > 0.009 ? ` · te pasas por ${money(r2(t - v))}` : ''}`; };
+  f.addEventListener('input', sum);
+  f.querySelectorAll('[data-dtodo]').forEach(x => x.onclick = () => { const i = f.querySelector(`[data-dcr="${CSS.escape(x.dataset.dtodo)}"]`); const ya = r2([...f.querySelectorAll('[data-dcr]')].filter(y => y !== i).reduce((a, y) => a + num(y.value), 0)); i.value = Math.max(0, Math.min(num(x.dataset.saldo), r2(v - ya))); sum(); });
+  sum();
+}
+
+// Contabiliza un movimiento: guarda el documento y marca la línea del extracto con él. Devuelve la referencia del documento.
+async function marcarMovBanco(id, campos) {
+  let g; try { g = await store.save('movimientos_banco', { id, ...campos }); } catch (e) { throw faltaSqlMB(e); }
+  S.d.movimientos_banco = movsBanco().map(x => x.id === id ? { ...x, ...g } : x);
+}
+async function contabilizarBanco(cuenta, b, s) {
+  if (!b) throw new Error('El movimiento ya no está en el extracto.');
+  if (docVigente(b, docsBanco())) throw new Error('Este movimiento ya está contabilizado.');
+  const pendientes = pendBanco(s.accion, s.tercero_id), sel = { ...s, cruces: crucesDe(b, s) };
+  const errs = erroresMov(b, sel, { esAux: k => esAuxiliar(k) && !!idxCuentas()[k], pendientes });
+  if (errs.length) throw new Error(errs.join(' '));
+  const d = documentoMov(b, sel, cuenta, { pendientes, empresa_id: S.eid });
+  let g, t = d.tabla;
+  if (t === 'compras') {
+    d.row.aplicaciones = d.row.aplicaciones.map(refAplicacion);
+    try { g = await store.save('compras', { ...d.row, numero: siguienteCompra('CE') }); }
+    catch (e) { if (/duplicate|ya existe/i.test(e.message)) { await cargarEmpresa(); g = await store.save('compras', { ...d.row, numero: siguienteCompra('CE') }); } else throw e; }
+    const tr = terc(s.tercero_id); if (tr && !tr.es_proveedor && !esEmpleado(tr.id)) { try { await store.save('terceros', { id: tr.id, es_proveedor: true }); } catch (_) { /* no es indispensable */ } }
+  } else if (t === 'documentos') {
+    const bor = await store.saveDoc({ ...d.row, forma_pago: 'contado', vence: null, ref_id: null }, [], d.apl);
+    g = await store.emitir(bor.id);
+    if (d.row.cruces?.length && !('cruces' in g)) toast('Falta correr en Supabase el archivo supabase/049_recibos_saldos_iniciales.sql: los abonos a saldos iniciales no quedaron guardados.', true);
+  } else {
+    g = await store.save('comprobantes', { ...d.row, numero: siguienteComp('CC') });
+  }
+  const ref = refDocBanco(t, g);
+  await marcarMovBanco(b.id, { doc: { t, id: g.id, ref }, reg: { accion: s.accion, tercero_id: s.tercero_id, cuenta: s.cuenta || '' } });
+  delete bmOpc.sel[b.id];
+  return ref;
 }
 
 /* ---------- Activos fijos ---------- */
