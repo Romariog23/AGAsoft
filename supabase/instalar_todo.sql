@@ -1,5 +1,5 @@
 -- AGAsoft: instalación completa en un proyecto NUEVO de Supabase (solo estructura, sin datos).
--- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 052_notas_bancarias.sql).
+-- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 053_plan_base.sql).
 -- Cómo usarlo: Supabase › SQL Editor › New query › pegar todo › Run. Se puede volver a correr sin perder datos.
 -- Después: registrarse en la app; el PRIMER usuario que se registra queda como administrador.
 
@@ -4144,9 +4144,21 @@ create policy movimientos_banco_borrar on public.movimientos_banco for delete to
 notify pgrst, 'reload schema';
 
 /* ======================================================================
-   051_plan_base.sql
+   052_notas_bancarias.sql
    ====================================================================== */
--- 051: plan "Base" (Romario, 2026-11-28): ventas, compras, contabilidad, nómina electrónica, informes y configuración,
+-- 052: Notas bancarias (NB). Bancos › Operaciones bancarias guarda transferencias entre cuentas, consignaciones,
+-- retiros, GMF, comisiones e intereses como comprobantes tipo NB, con su propio consecutivo.
+-- Los datos de cada cuenta bancaria (banco, tipo, número, tercero) van en empresas.contabilidad.bancos: no necesitan tabla.
+-- Correr una vez en Supabase › SQL Editor. Se puede correr más de una vez.
+alter table public.comprobantes drop constraint if exists comprobantes_tipo_check;
+alter table public.comprobantes add constraint comprobantes_tipo_check check (tipo in ('CC', 'SI', 'CI', 'PN', 'DP', 'NB'));
+
+notify pgrst, 'reload schema';
+
+/* ======================================================================
+   053_plan_base.sql
+   ====================================================================== */
+-- 053: plan "Base" (Romario, 2026-11-28): ventas, compras, contabilidad, nómina electrónica, informes y configuración,
 -- con los documentos electrónicos. Lo demás (inventario, operación, cotizaciones, calendario, centros de costo,
 -- medios magnéticos, importar, informes avanzados, usuarios de consulta) queda apagado, y '*': false hace que los
 -- módulos nuevos de AGAsoft también lleguen apagados a este plan.
@@ -4158,18 +4170,6 @@ select 'Base', 0, true, null, null, null, null, null,
   '{"*": false, "contables": true, "informes": true, "conciliacion": true, "activos": true, "cierre": true, "nomina": true, "nominae": true}'::jsonb,
   'Ventas, compras, contabilidad, nómina electrónica, informes y configuración, con documentos electrónicos.', false, 5
 where not exists (select 1 from public.planes where lower(nombre) = 'base');
-
-notify pgrst, 'reload schema';
-
-/* ======================================================================
-   052_notas_bancarias.sql
-   ====================================================================== */
--- 052: Notas bancarias (NB). Bancos › Operaciones bancarias guarda transferencias entre cuentas, consignaciones,
--- retiros, GMF, comisiones e intereses como comprobantes tipo NB, con su propio consecutivo.
--- Los datos de cada cuenta bancaria (banco, tipo, número, tercero) van en empresas.contabilidad.bancos: no necesitan tabla.
--- Correr una vez en Supabase › SQL Editor. Se puede correr más de una vez.
-alter table public.comprobantes drop constraint if exists comprobantes_tipo_check;
-alter table public.comprobantes add constraint comprobantes_tipo_check check (tipo in ('CC', 'SI', 'CI', 'PN', 'DP', 'NB'));
 
 notify pgrst, 'reload schema';
 

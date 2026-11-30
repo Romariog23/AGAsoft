@@ -1,4 +1,4 @@
--- 051: plan "Base" (Romario, 2026-11-28): ventas, compras, contabilidad, nómina electrónica, informes y configuración,
+-- 053: plan "Base" (Romario, 2026-11-28): ventas, compras, contabilidad, nómina electrónica, informes y configuración,
 -- con los documentos electrónicos. Lo demás (inventario, operación, cotizaciones, calendario, centros de costo,
 -- medios magnéticos, importar, informes avanzados, usuarios de consulta) queda apagado, y '*': false hace que los
 -- módulos nuevos de AGAsoft también lleguen apagados a este plan.
