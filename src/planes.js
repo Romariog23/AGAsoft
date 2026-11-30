@@ -6,7 +6,7 @@
 export const MODULOS = {
   contables: { nombre: 'Informes contables e IVA', rutas: ['esf', 'er', 'balance', 'auxgeneral', 'iva', 'flujoefectivo', 'patrimonio'] },
   calendario: { nombre: 'Calendario tributario', rutas: ['calendario'] },
-  conciliacion: { nombre: 'Conciliación bancaria', rutas: ['conciliacion'] },
+  conciliacion: { nombre: 'Conciliación bancaria y movimientos del banco', rutas: ['conciliacion', 'movbanco'] },
   activos: { nombre: 'Activos fijos', rutas: ['activos', 'activonuevo', 'activoeditar', 'activostipos', 'depreciar'] },
   cierre: { nombre: 'Cierre contable', rutas: ['cierre'] },
   centros: { nombre: 'Centros de costo', rutas: ['centroscfg'] },

@@ -1,5 +1,5 @@
 -- AGAsoft: instalación completa en un proyecto NUEVO de Supabase (solo estructura, sin datos).
--- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 051_plan_base.sql).
+-- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 052_notas_bancarias.sql).
 -- Cómo usarlo: Supabase › SQL Editor › New query › pegar todo › Run. Se puede volver a correr sin perder datos.
 -- Después: registrarse en la app; el PRIMER usuario que se registra queda como administrador.
 
@@ -4108,6 +4108,42 @@ end $$;
 notify pgrst, 'reload schema';
 
 /* ======================================================================
+   051_movimientos_banco.sql
+   ====================================================================== */
+-- 051: Movimientos del banco. Cada movimiento del archivo del banco que se sube en Contabilidad › Movimientos del banco,
+-- con el documento que lo contabilizó (egreso, recibo de caja o comprobante contable). Va aparte de la conciliación bancaria.
+-- Correr una vez en Supabase › SQL Editor. Se puede correr más de una vez.
+create table if not exists public.movimientos_banco (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references public.empresas(id) on delete cascade,
+  cuenta text not null check (cuenta ~ '^[0-9]{8}$'),
+  fecha date not null,
+  descripcion text not null default '',
+  referencia text not null default '',
+  debito numeric(18,2) not null default 0,   -- sale plata de la cuenta
+  credito numeric(18,2) not null default 0,  -- entra plata a la cuenta
+  -- Documento que lo contabilizó: {t: 'compras'|'documentos'|'comprobantes', id, ref}; vacío = por contabilizar.
+  doc jsonb,
+  -- Lo que se escogió al contabilizarlo (sirve de sugerencia para descripciones iguales): {accion, tercero_id, cuenta}.
+  reg jsonb,
+  archivo text not null default '',
+  creado_en timestamptz not null default now()
+);
+create index if not exists movimientos_banco_empresa on public.movimientos_banco (empresa_id, cuenta, fecha);
+
+alter table public.movimientos_banco enable row level security;
+drop policy if exists movimientos_banco_ver on public.movimientos_banco;
+create policy movimientos_banco_ver on public.movimientos_banco for select to authenticated using (public.puede_ver(empresa_id));
+drop policy if exists movimientos_banco_crear on public.movimientos_banco;
+create policy movimientos_banco_crear on public.movimientos_banco for insert to authenticated with check (public.puede_editar(empresa_id));
+drop policy if exists movimientos_banco_editar on public.movimientos_banco;
+create policy movimientos_banco_editar on public.movimientos_banco for update to authenticated using (public.puede_editar(empresa_id)) with check (public.puede_editar(empresa_id));
+drop policy if exists movimientos_banco_borrar on public.movimientos_banco;
+create policy movimientos_banco_borrar on public.movimientos_banco for delete to authenticated using (public.puede_editar(empresa_id));
+
+notify pgrst, 'reload schema';
+
+/* ======================================================================
    051_plan_base.sql
    ====================================================================== */
 -- 051: plan "Base" (Romario, 2026-11-28): ventas, compras, contabilidad, nómina electrónica, informes y configuración,
@@ -4122,6 +4158,18 @@ select 'Base', 0, true, null, null, null, null, null,
   '{"*": false, "contables": true, "informes": true, "conciliacion": true, "activos": true, "cierre": true, "nomina": true, "nominae": true}'::jsonb,
   'Ventas, compras, contabilidad, nómina electrónica, informes y configuración, con documentos electrónicos.', false, 5
 where not exists (select 1 from public.planes where lower(nombre) = 'base');
+
+notify pgrst, 'reload schema';
+
+/* ======================================================================
+   052_notas_bancarias.sql
+   ====================================================================== */
+-- 052: Notas bancarias (NB). Bancos › Operaciones bancarias guarda transferencias entre cuentas, consignaciones,
+-- retiros, GMF, comisiones e intereses como comprobantes tipo NB, con su propio consecutivo.
+-- Los datos de cada cuenta bancaria (banco, tipo, número, tercero) van en empresas.contabilidad.bancos: no necesitan tabla.
+-- Correr una vez en Supabase › SQL Editor. Se puede correr más de una vez.
+alter table public.comprobantes drop constraint if exists comprobantes_tipo_check;
+alter table public.comprobantes add constraint comprobantes_tipo_check check (tipo in ('CC', 'SI', 'CI', 'PN', 'DP', 'NB'));
 
 notify pgrst, 'reload schema';
 
