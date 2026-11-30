@@ -5396,7 +5396,7 @@ function vCompEditor(m, { id, tipo }) {
   // el abono (lado contrario) debe escoger un documento pendiente del tercero. Los saldos iniciales se escriben libres.
   const esAbono = l => c.tipo !== 'SI' && conCartera(l.cuenta) && (lado(l.cuenta) === 'cobrar' ? num(l.credito) > 0 : num(l.debito) > 0);
   const celCruce = (l, i) => !conCartera(l.cuenta) ? '<span class="muted">—</span>'
-    : esAbono(l) ? `<input data-k="cruce" value="${esc(l.cruce || '')}" class="mono w-cod ${l.cruce ? '' : 'falta'}" aria-label="Documento que abona" placeholder="Escoge la factura" readonly><button type="button" class="${l.cruce ? 'ghost' : 'primary'} sm" data-pend="${i}" title="Escoger la factura pendiente que se abona">Pendientes</button>`
+    : esAbono(l) ? `<input data-k="cruce" value="${esc(l.cruce || (l.sin_cruce ? 'Sin documento cruce' : ''))}" class="mono w-cod ${l.cruce || l.sin_cruce ? '' : 'falta'}" aria-label="Documento que abona" placeholder="Escoge la factura" readonly><button type="button" class="${l.cruce || l.sin_cruce ? 'ghost' : 'primary'} sm" data-pend="${i}" title="Escoger la factura pendiente que se abona">Pendientes</button>`
     : `<input data-k="cruce" value="${esc(l.cruce || '')}" maxlength="40" class="mono w-cod" aria-label="Documento cruce" placeholder="${c.tipo === 'SI' ? 'Ej.: FE 1234' : 'Este comprobante'}"><input data-k="vence" type="date" value="${esc(l.vence || '')}" aria-label="Vence" title="Vencimiento">${c.tipo === 'SI' ? `<button type="button" class="ghost sm" data-pend="${i}" title="Escoger documentos pendientes de este tercero">Pendientes</button>` : ''}`;
   const refrescarCruce = i => { const cw = m.querySelector(`[data-cru="${i}"]`); if (cw) cw.innerHTML = celCruce(c.lineas[i], i); };
   // Documentos pendientes de un tercero en la cuenta, para validar los abonos.
@@ -5421,7 +5421,7 @@ function vCompEditor(m, { id, tipo }) {
       const sel = items.map((x, k) => ({ x, v: r2(num(fd.get('v' + k))), on: fd.get('p' + k) === 'on' })).filter(o => o.on && o.v > 0);
       if (!sel.length) throw new Error('Marca al menos un documento con valor.');
       const mayor = sel.find(o => o.v > o.x.saldo + 0.009); if (mayor) throw new Error(`El abono a ${mayor.x.cruce || mayor.x.doc} supera su saldo (${money(mayor.x.saldo)}).`);
-      const nuevas = sel.map(o => ({ cuenta: l.cuenta, tercero_id: l.tercero_id, detalle: l.detalle || `Abono ${o.x.cruce || ''}`.trim(), cruce: o.x.cruce || '', vence: o.x.vence || '', _abono: true, debito: lado_ === 'debito' ? o.v : '', credito: lado_ === 'credito' ? o.v : '', ...(l.cc1 ? { cc1: l.cc1, cc2: l.cc2, cc3: l.cc3 } : {}) }));
+      const nuevas = sel.map(o => ({ cuenta: l.cuenta, tercero_id: l.tercero_id, detalle: l.detalle || `Abono ${o.x.cruce || ''}`.trim(), cruce: o.x.cruce || '', ...(o.x.cruce ? {} : { sin_cruce: true }), vence: o.x.vence || '', _abono: true, debito: lado_ === 'debito' ? o.v : '', credito: lado_ === 'credito' ? o.v : '', ...(l.cc1 ? { cc1: l.cc1, cc2: l.cc2, cc3: l.cc3 } : {}) }));
       c.lineas.splice(i, 1, ...nuevas); pintar();
     }, { ancho: true });
   };
@@ -5457,12 +5457,12 @@ function vCompEditor(m, { id, tipo }) {
   });
   // Al dejar el valor de un abono sin factura, se abre la lista de pendientes.
   $('lns').addEventListener('change', ev => { const el = ev.target, tr = el.closest('tr[data-i]'); if (!tr || !['debito', 'credito', 'cuenta'].includes(el.dataset.k)) return; const i = Number(tr.dataset.i), l = c.lineas[i];
-    if (el.dataset.k === 'cuenta' || (l._abono !== undefined && esAbono(l) !== l._abono)) { l.cruce = ''; l.vence = ''; } l._abono = esAbono(l);
-    refrescarCruce(i); if (el.dataset.k !== 'cuenta' && esAbono(l) && !l.cruce && l.tercero_id) pendientes(i, num(el.value)); });
-  $('lns').addEventListener('change', ev => { const el = ev.target, tr = el.closest('tr[data-i]'); if (!tr || el.tagName !== 'SELECT') return; if (el.dataset.cc) c.lineas[Number(tr.dataset.i)]['cc' + el.dataset.cc] = el.value; else { const l = c.lineas[Number(tr.dataset.i)]; l.tercero_id = el.value; if (conCartera(l.cuenta) && l.cruce && c.tipo !== 'SI') { l.cruce = ''; refrescarCruce(Number(tr.dataset.i)); } } });
+    if (el.dataset.k === 'cuenta' || (l._abono !== undefined && esAbono(l) !== l._abono)) { l.cruce = ''; l.vence = ''; delete l.sin_cruce; } l._abono = esAbono(l);
+    refrescarCruce(i); if (el.dataset.k !== 'cuenta' && esAbono(l) && !l.cruce && !l.sin_cruce && l.tercero_id) pendientes(i, num(el.value)); });
+  $('lns').addEventListener('change', ev => { const el = ev.target, tr = el.closest('tr[data-i]'); if (!tr || el.tagName !== 'SELECT') return; if (el.dataset.cc) c.lineas[Number(tr.dataset.i)]['cc' + el.dataset.cc] = el.value; else { const l = c.lineas[Number(tr.dataset.i)]; l.tercero_id = el.value; if (conCartera(l.cuenta) && (l.cruce || l.sin_cruce) && c.tipo !== 'SI') { l.cruce = ''; delete l.sin_cruce; refrescarCruce(Number(tr.dataset.i)); } } });
   $('lns').addEventListener('click', ev => { const pb = ev.target.closest('[data-pend]'); if (pb) return pendientes(Number(pb.dataset.pend)); const b = ev.target.closest('[data-del]'); if (!b) return; c.lineas.splice(Number(b.dataset.del), 1); pintar(); });
   $('addL').onclick = () => {
-    const sin = c.lineas.findIndex(l => esAbono(l) && !l.cruce);
+    const sin = c.lineas.findIndex(l => esAbono(l) && !l.cruce && !l.sin_cruce);
     if (sin >= 0) { fail(new Error(`Línea ${sin + 1}: escoge la factura que abona antes de seguir.`)); return pendientes(sin, num(lado(c.lineas[sin].cuenta) === 'cobrar' ? c.lineas[sin].credito : c.lineas[sin].debito)); }
     // La línea nueva propone el valor que falta para cuadrar.
     const dif = r2(c.lineas.reduce((s, l) => s + num(l.debito) - num(l.credito), 0));
@@ -5474,17 +5474,18 @@ function vCompEditor(m, { id, tipo }) {
     ev.preventDefault();
     c.fecha = $('cf').value; c.descripcion = $('cd').value.trim();
     const lineas = c.lineas.filter(l => String(l.cuenta || '').trim() || num(l.debito) || num(l.credito))
-      .map(l => limpiarCC({ cuenta: String(l.cuenta).trim(), tercero_id: l.tercero_id || '', detalle: String(l.detalle || '').trim(), debito: r2(num(l.debito)), credito: r2(num(l.credito)), cc1: l.cc1 || '', cc2: l.cc2 || '', cc3: l.cc3 || '', ...(conCartera(String(l.cuenta).trim()) && String(l.cruce || '').trim() ? { cruce: String(l.cruce).trim() } : {}), ...(conCartera(String(l.cuenta).trim()) && l.vence ? { vence: l.vence } : {}), ...(l.conc ? { conc: l.conc } : {}), ...(l.nb ? { nb: l.nb } : {}), ...(l.activo ? { activo: l.activo, periodo: l.periodo } : {}) }, ccCfg()));
+      .map(l => limpiarCC({ cuenta: String(l.cuenta).trim(), tercero_id: l.tercero_id || '', detalle: String(l.detalle || '').trim(), debito: r2(num(l.debito)), credito: r2(num(l.credito)), cc1: l.cc1 || '', cc2: l.cc2 || '', cc3: l.cc3 || '', ...(conCartera(String(l.cuenta).trim()) && String(l.cruce || '').trim() ? { cruce: String(l.cruce).trim() } : {}), ...(conCartera(String(l.cuenta).trim()) && l.vence ? { vence: l.vence } : {}), ...(conCartera(String(l.cuenta).trim()) && l.sin_cruce && !String(l.cruce || '').trim() ? { sin_cruce: true } : {}), ...(l.conc ? { conc: l.conc } : {}), ...(l.nb ? { nb: l.nb } : {}), ...(l.activo ? { activo: l.activo, periodo: l.periodo } : {}) }, ccCfg()));
     // Cuentas con cartera: el abono va contra un documento pendiente del tercero (sin pasar su saldo); el cargo sin documento cruce toma este comprobante.
     const errCar = [], numC = id ? c.numero : siguienteComp(c.tipo), abonado = {};
     lineas.forEach((l, k) => {
       if (!conCartera(l.cuenta) || c.tipo === 'SI') return;
       if (esAbono(l)) {
-        if (!l.cruce) { errCar.push(`Línea ${k + 1}: escoge la factura que abona (botón Pendientes).`); return; }
-        const x = pendientesDe(l).find(o => o.cruce === l.cruce), v = num(l.debito) + num(l.credito), key = `${l.tercero_id}|${l.cruce}`;
+        // Un saldo que quedó sin documento cruce (p. ej. saldo inicial sin número) se abona con cruce vacío.
+        if (!l.cruce && !l.sin_cruce) { errCar.push(`Línea ${k + 1}: escoge la factura que abona (botón Pendientes).`); return; }
+        const x = pendientesDe(l).find(o => (o.cruce || '') === (l.cruce || '') && (l.cruce || o.cuenta === l.cuenta)), v = num(l.debito) + num(l.credito), key = `${l.tercero_id}|${l.cuenta}|${l.cruce || ''}`;
         abonado[key] = r2((abonado[key] || 0) + v);
-        if (!x) errCar.push(`Línea ${k + 1}: ${l.cruce} no está pendiente para este tercero en la cuenta ${l.cuenta}.`);
-        else if (abonado[key] > x.saldo + 0.009) errCar.push(`Línea ${k + 1}: el abono a ${l.cruce} supera su saldo (${money(x.saldo)}).`);
+        if (!x) errCar.push(`Línea ${k + 1}: ${l.cruce || 'el saldo sin documento cruce'} no está pendiente para este tercero en la cuenta ${l.cuenta}.`);
+        else if (abonado[key] > x.saldo + 0.009) errCar.push(`Línea ${k + 1}: el abono a ${l.cruce || 'ese saldo'} supera su saldo (${money(x.saldo)}).`);
       } else if (!l.cruce) { l.cruce = `${c.tipo} ${numC}`; if (!l.vence) l.vence = c.fecha; }
     });
     const errs = erroresComprobante({ ...c, lineas }, S.d.cuentas).concat(erroresCC(lineas, ccCfg(), centros()), errCar);
