@@ -31,6 +31,7 @@ import { formatoDe, moneyTxt, cantTxt } from './formato.js';
 import { ALCANCES, cfgCC, nivelesActivos, cuentaConCC, centrosDe, erroresCC, limpiarCC, erroresCentro, normDist, tieneDist, erroresDist, sinCentro, textoDist, aplicarCC } from './centros.js';
 import { METODOS, cfgInventario, esInventariable, TIPOS_ITEM, bodegasDe, erroresBodega, esLineaProducto, lineaProducto, TIPOS_INV, CONCEPTOS_AI, bodegaVende, bodegaVentaDe, movimientosInv, costear, existencias, asientoInventario, kardex, costoPorProducto, costoPorVenta } from './inventario.js';
 import { iniciarOperacion, operacionActiva, tiposOp, vOperacion, vOpCorte, vOpFacturar, vOpPorCerrar, ICONO_MENU as ICONO_OP } from './operacion-ui.js';
+import { escena, vacio } from './ilustraciones.js';
 import { iniciarMaquinaria, tipoMaq, vRecibos, vProyectos, vOperadores, vMaquinas, vProgramar, vHorasCliente, vInicioOp } from './maquinaria-ui.js';
 import { iniciarCotizaciones, vCotizaciones, vCotizacion } from './cotizaciones-ui.js';
 import { calendarioConfigurado, sesionCalendario, entrarCalendario, salirCalendario, cargarCalendario, vencimientos, empresaPorNit, URL_APP_CALENDARIO } from './calendario.js';
@@ -418,6 +419,7 @@ function sinEmpresa(m) {
   document.body.classList.add('onboarding');
   m.innerHTML = `<section class="onb stack">
     <div class="onb-steps"><span class="on">1. Datos de la empresa</span><span>2. Resolución de facturación</span></div>
+    <div class="onb-ilus">${escena()}</div>
     <h2>Te damos la bienvenida a AGAsoft${store.mode !== 'local' && S.perfil?.nombre ? ', ' + esc(S.perfil.nombre.split(' ')[0]) : ''}</h2>
     <p class="sub">Antes de empezar, registra la empresa tal como aparece en el RUT. Estos datos salen en las facturas y en los informes.</p>
     <form id="onbF" class="panel stack" novalidate>${camposEmpresa()}<p class="err" id="onbErr" hidden></p>
@@ -786,6 +788,7 @@ function vInicio(m) {
   const medios = WIDGETS.filter(([k]) => W(k) && WIDGET_HTML[k]).map(([k]) => WIDGET_HTML[k]({ R, edades, em, cart }));
   m.innerHTML = `<header class="vhead"><div><h2>${esc(e.nombre)}</h2><p class="sub mono">NIT ${fmtNit(e.nit)}-${e.dv}</p></div>
     <div class="row"><button id="iniCfg" title="Escoger qué se ve en el Inicio">Personalizar</button></div></header>
+  ${verIlus() ? `<section class="panel ini-hero"><div class="stack"><h2>${saludo()}</h2><p class="sub">Tu contabilidad conectada en un solo lugar: facturas, compras, nómina e informes siempre al día.</p><div><button type="button" class="sm ghost" id="iniIlus">Ocultar imagen</button></div></div>${escena()}</section>` : ''}
   ${avisoFe()}
   ${faltan.length ? `<section class="panel stack callout"><h3>Para empezar a facturar</h3><ol class="steps-list">${faltan.map(([k, t]) => `<li><a href="#/${k}">${t}</a></li>`).join('')}</ol></section>` : ''}
   ${W('kpis') ? `<section class="kpis">
@@ -796,14 +799,19 @@ function vInicio(m) {
     <div class="kpi ${R.utilidad < 0 ? 'warn' : ''}"><span>${R.utilidad < 0 ? 'Pérdida' : 'Utilidad'} del año</span><b class="mono">${money(Math.abs(R.utilidad))}</b><small class="muted">Ene–${MESES_NOM[+mes.slice(5) - 1].slice(0, 3)} ${mes.slice(0, 4)}</small></div>
   </section>` : ''}
   ${medios.length ? `<div class="ini-widgets">${medios.join('')}</div>` : ''}
-  ${W('ultimos') ? `<section class="panel stack"><h3>Últimos documentos</h3>${tablaDocs(ult, true) || '<p class="muted">Todavía no hay documentos.</p>'}</section>` : ''}
+  ${W('ultimos') ? `<section class="panel stack"><h3>Últimos documentos</h3>${tablaDocs(ult, true) || vacio('Todavía no hay documentos.')}</section>` : ''}
   ${!on.size ? '<p class="muted">No escogiste nada para el Inicio. Usa <b>Personalizar</b> para mostrar tus indicadores.</p>' : ''}`;
   $('iniCfg').onclick = () => { dialogo(`<h2>Personalizar el Inicio</h2><p class="hint">Escoge lo que quieres ver. Queda guardado para esta empresa en este equipo.</p>
-    <div class="w-opc">${WIDGETS.map(([k, t, , desc]) => `<label class="check"><input type="checkbox" name="w" value="${k}" ${on.has(k) ? 'checked' : ''}> <span><b>${t}</b><br><span class="hint">${desc}</span></span></label>`).join('')}</div>
-    <p><button type="button" class="sm ghost" id="wDef">Volver a lo de fábrica</button></p>${pie()}`, fd => { guardarInicio(fd.getAll('w')); vInicio(m); });
-    $('wDef').onclick = () => $('dlgForm').querySelectorAll('[name=w]').forEach(c => c.checked = WIDGETS.find(w => w[0] === c.value)[2]);
+    <div class="w-opc"><label class="check"><input type="checkbox" name="ilus" value="1" ${verIlus() ? 'checked' : ''}> <span><b>Imagen de bienvenida</b><br><span class="hint">Saludo con la ilustración de AGAsoft arriba del Inicio.</span></span></label>${WIDGETS.map(([k, t, , desc]) => `<label class="check"><input type="checkbox" name="w" value="${k}" ${on.has(k) ? 'checked' : ''}> <span><b>${t}</b><br><span class="hint">${desc}</span></span></label>`).join('')}</div>
+    <p><button type="button" class="sm ghost" id="wDef">Volver a lo de fábrica</button></p>${pie()}`, fd => { guardarInicio(fd.getAll('w')); fijarIlus(fd.has('ilus')); vInicio(m); });
+    $('wDef').onclick = () => { $('dlgForm').querySelectorAll('[name=w]').forEach(c => c.checked = WIDGETS.find(w => w[0] === c.value)[2]); $('dlgForm').querySelector('[name=ilus]').checked = true; };
   };
+  if ($('iniIlus')) $('iniIlus').onclick = () => { fijarIlus(false); vInicio(m); };
 }
+// Imagen de bienvenida del Inicio: se ve por defecto; ocultarla queda guardado por empresa en este equipo.
+const verIlus = () => { try { return localStorage.getItem('agasoft-ilus-' + S.eid) !== '0'; } catch (_) { return true; } };
+const fijarIlus = v => { try { localStorage.setItem('agasoft-ilus-' + S.eid, v ? '1' : '0'); } catch (_) { /* sin almacenamiento */ } };
+const saludo = () => { const h = new Date().getHours(), n = store.mode !== 'local' && S.perfil?.nombre ? ', ' + esc(S.perfil.nombre.split(' ')[0]) : ''; return (h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches') + n; };
 
 /* ---------- Widgets del Inicio ---------- */
 // [clave, nombre, visible de fábrica, descripción]. Lo que cada quien escoge se guarda en este equipo, por empresa.
@@ -938,7 +946,7 @@ function vLista(m, tipo) {
   const pintar = () => {
     const l = S.d.documentos.filter(d => d.tipo === tipo && (!est || d.estado === est) && (!q || `${numDoc(d)} ${terc(d.tercero_id)?.nombre} ${terc(d.tercero_id)?.numero}`.toLowerCase().includes(q)))
       .sort((a, b) => (b.fecha + String(b.numero ?? 9e15).padStart(16, '0')).localeCompare(a.fecha + String(a.numero ?? 9e15).padStart(16, '0')));
-    $('lst').innerHTML = tablaDocs(l) || `<p class="muted">No hay ${T.plural.toLowerCase()}${q || est ? ' con ese filtro' : ' todavía'}.</p>`;
+    $('lst').innerHTML = tablaDocs(l) || (q || est ? `<p class="muted">No hay ${T.plural.toLowerCase()} con ese filtro.</p>` : vacio(`Todavía no hay ${T.plural.toLowerCase()}.`));
   };
   $('q').oninput = () => { q = $('q').value.trim().toLowerCase(); pintar(); };
   $('est').onchange = () => { est = $('est').value; pintar(); };
@@ -3213,7 +3221,7 @@ function vActivos(m) {
       ${filas.map(({ a, e }) => `<tr class="click" data-id="${a.id}"><td class="mono">${esc(a.codigo)}</td><td>${esc(a.nombre)}${a.origen === 'saldo' ? ' <span class="tag">Saldo inicial</span>' : ''}</td><td>${esc(tipoAF(a.tipo)?.nombre || a.tipo)}</td><td class="nowrap">${a.inicio ? esc(a.inicio.slice(5) + '/' + a.inicio.slice(0, 4)) : '—'}</td>
         <td class="r mono">${valor(e.costo)}</td><td class="r mono">${a.estado === 'baja' ? '' : valor(cuotaMes({ e }))}</td><td class="r mono">${valor(e.acumulada)}</td><td class="r mono">${money(e.libros)}</td><td>${ESTADO_AF[e.estado]}</td></tr>`).join('')}
       <tr class="strong"><td></td><td colspan="3">Total (sin los dados de baja)</td><td class="r mono">${money(tot('costo'))}</td><td class="r mono">${money(tot('cuota'))}</td><td class="r mono">${money(tot('acumulada'))}</td><td class="r mono">${money(tot('libros'))}</td><td></td></tr></tbody></table></div></section>`
-    : `<section class="panel stack"><p>Aún no hay activos fijos.</p><p class="hint">Crea cada activo con su tipo, costo y fecha. Los que vienen de otro programa se crean como <b>saldo inicial</b>, con la depreciación que ya llevan y los meses de vigencia que les quedan.</p><div><a class="btn primary" href="#/activonuevo">+ Nuevo activo</a></div></section>`}`;
+    : `<section class="panel stack">${vacio('Aún no hay activos fijos.')}<p class="hint">Crea cada activo con su tipo, costo y fecha. Los que vienen de otro programa se crean como <b>saldo inicial</b>, con la depreciación que ya llevan y los meses de vigencia que les quedan.</p><div><a class="btn primary" href="#/activonuevo">+ Nuevo activo</a></div></section>`}`;
   m.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { location.hash = '#/activo/' + r.dataset.id; });
   if ($('afCsv')) $('afCsv').onclick = () => descargar('activos-fijos.csv', csvTxt([['Código', 'Activo', 'Tipo', 'Origen', 'Empieza', 'Costo', 'Residual', 'Depreciación acumulada', 'Valor en libros', 'Estado', 'Ubicación', 'Serie'],
     ...filas.map(({ a, e }) => [a.codigo, a.nombre, tipoAF(a.tipo)?.nombre || a.tipo, a.origen === 'saldo' ? 'Saldo inicial' : 'Nuevo', a.inicio || '', nCsv(a.costo), nCsv(a.residual), nCsv(e.acumulada), nCsv(e.libros), e.estado, a.ubicacion || '', a.serie || ''])]));
@@ -4721,7 +4729,7 @@ function vBalance(m) {
       ${l.map(f => `<tr class="lv${f.codigo.length} click" data-go="#/auxiliar?cuenta=${f.codigo}"><td class="mono">${f.codigo}</td><td>${esc(f.nombre)}</td><td class="r mono">${valor(f.inicial)}</td><td class="r mono">${valor(f.debito)}</td><td class="r mono">${valor(f.credito)}</td><td class="r mono">${valor(f.final)}</td></tr>
         ${conDet(f) ? detalle(f).map(x => `<tr class="ter"><td></td><td>${esc(nomT(x.tercero_id))}</td><td class="r mono">${valor(x.inicial)}</td><td class="r mono">${valor(x.debito)}</td><td class="r mono">${valor(x.credito)}</td><td class="r mono">${valor(x.final)}</td></tr>`).join('') : ''}`).join('')}
       <tr class="strong"><td colspan="3">Sumas iguales</td><td class="r mono">${money(b.debitos)}</td><td class="r mono">${money(b.creditos)}</td><td></td></tr></tbody></table></div>
-      ${!balOpc.tercero && !ccFiltroTxt() && Math.abs(b.debitos - b.creditos) > 0.009 ? '<p class="err">Los débitos y créditos no cuadran. Revisa las cuentas de la contabilización.</p>' : ''}<p class="hint">Saldos según la naturaleza de cada cuenta. Toca una fila para ver su libro auxiliar.${balOpc.tercero ? ' Al filtrar por un tercero, las sumas no tienen que ser iguales.' : ''}</p>` : '<p class="muted">No hay movimientos en este periodo con ese filtro.</p>');
+      ${!balOpc.tercero && !ccFiltroTxt() && Math.abs(b.debitos - b.creditos) > 0.009 ? '<p class="err">Los débitos y créditos no cuadran. Revisa las cuentas de la contabilización.</p>' : ''}<p class="hint">Saldos según la naturaleza de cada cuenta. Toca una fila para ver su libro auxiliar.${balOpc.tercero ? ' Al filtrar por un tercero, las sumas no tienen que ser iguales.' : ''}</p>` : vacio('No hay movimientos en este periodo con ese filtro.', 'informe'));
   };
   $('niv').onchange = () => { balOpc.nivel = $('niv').value; pintar(); };
   $('bter').onchange = () => { balOpc.tercero = $('bter').value; pintar(); };
@@ -4929,7 +4937,7 @@ function htmlAnexo(titulo, sub, grupos) {
       <td class="r mono">${f.base == null ? '' : money(f.base)}</td><td class="r mono nowrap">${tasa(f.tarifa, f.milaje)}</td><td class="r mono">${money(f.valor)}</td></tr>`; };
   return cabInforme(titulo, sub) + (grupos.some(g => g.filas.length) ? grupos.filter(g => g.filas.length).map(g => `<h4>${esc(g.titulo)}</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Documento</th><th>NIT o cédula</th><th>Tercero</th><th class="r">Base</th><th class="r">${g.colTarifa || 'Tarifa'}</th><th class="r">${g.colValor || 'Valor'}</th></tr></thead><tbody>
     ${g.filas.map(fila).join('')}<tr class="strong"><td colspan="4">Total (${g.filas.length})</td><td class="r mono">${g.filas.every(f => f.base == null) ? '' : money(g.filas.reduce((s, f) => s + (f.base || 0), 0))}</td><td></td><td class="r mono">${money(g.filas.reduce((s, f) => s + f.valor, 0))}</td></tr></tbody></table></div>`).join('')
-    : '<p class="muted">No hay documentos en el período.</p>');
+    : vacio('No hay documentos en el período.', 'informe'));
 }
 function csvAnexo(grupos) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, n = v => v == null ? '' : String(v).replace('.', ',');
@@ -5152,7 +5160,7 @@ function informeTabla(m, titulo, desc, archivo, armar) {
     ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${r.head.map(([t, c]) => `<th class="${c || ''}">${t}</th>`).join('')}</tr></thead><tbody>
       ${r.filas.map(f => `<tr ${f.go ? `class="click" data-go="${f.go}"` : ''}>${f.c.map((x, i) => `<td class="${r.head[i][1] || ''}">${x}</td>`).join('')}</tr>`).join('')}
       <tr class="strong">${r.pie.map((x, i) => `<td class="${r.head[i][1] || ''}">${x}</td>`).join('')}</tr></tbody></table></div>${r.nota ? `<p class="rep-small">${r.nota}</p>` : ''}`
-    : '<p class="muted">No hay movimientos en el período.</p>'); };
+    : vacio('No hay movimientos en el período.', 'informe')); };
   const pintar = () => { $('out').innerHTML = html(); };
   $('imp').onclick = () => botonImprimir(titulo, html);
   $('csv').onclick = () => { if (!r) return; descargar(`${archivo}-${emp().nit}-${F.desde}-${F.hasta}.csv`, csvTxt([r.head.map(([t]) => t), ...r.csv])); };
@@ -5604,7 +5612,7 @@ function vCompras(m, tipo) {
       ${l.map(c => { const s = saldos[c.id]; return `<tr class="click ${c.estado === 'anulado' ? 'muted' : ''}" data-go="#/compra/${c.id}"><td class="nowrap">${fFecha(c.fecha)}</td><td class="mono"><a href="#/compra/${c.id}">${preInt(c.tipo)}${c.numero}</a></td><td>${esc(terc(c.tercero_id)?.nombre)}</td>${tipo === 'FC' ? `<td class="mono">${esc(c.num_proveedor)}</td>` : ''}
         <td class="r mono">${money(tipo === 'CE' ? totalEgreso(c) : c.neto)}</td>${tipo === 'CE' ? '' : `<td class="r mono">${s && s.saldo > 0.009 ? money(s.saldo) : ''}</td>`}
         <td>${c.estado === 'anulado' ? '<span class="tag bad">Anulado</span>' : s && s.saldo > 0.009 && s.diasVencida ? `<span class="tag bad">Vencida ${s.diasVencida} d</span>` : s && s.saldo <= 0.009 ? '<span class="tag ok">Pagada</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
-      : `<p class="muted">No hay ${T.plural.toLowerCase()}${q ? ' con ese filtro' : ' todavía'}.</p>`;
+      : q ? `<p class="muted">No hay ${T.plural.toLowerCase()} con ese filtro.</p>` : vacio(`Todavía no hay ${T.plural.toLowerCase()}.`);
   };
   $('q').oninput = () => { q = $('q').value.trim().toLowerCase(); pintar(); };
   $('anu').onchange = () => { anulados = $('anu').checked; pintar(); };

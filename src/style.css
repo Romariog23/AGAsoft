@@ -675,3 +675,16 @@ button.cfg-main:hover{background:none}
 .bc-mes span:first-child b{color:var(--ok)}
 .bc-tags,.bc-acc{display:flex;gap:6px;flex-wrap:wrap}
 .bc-tags:empty{display:none}
+
+/* Ilustraciones planas (src/ilustraciones.js): colores del manual AGA que cambian con el modo claro u oscuro. */
+:root{--il-pa:#ffffff;--il-pa2:#e4ddcd;--il-ink:#101211;--il-scr:#0b2938;--il-sg:#879e91;--il-sg2:#6a8174;--il-li:#a8cb18;--il-go:#b28a35;--il-go2:#8a6a1f;--il-cl:#0b2938;--il-cl2:#071c27;--il-ar:#f4f0e7;--il-ln:#0b2938;--il-nd:#0b2938;--il-p1:#879e91;--il-p2:#0b2938;--il-p3:#a8cb18}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--il-pa:#f4f0e7;--il-pa2:#c9c1af;--il-scr:#1e4a5e;--il-cl:#f4f0e7;--il-cl2:#cfc7b5;--il-ar:#0b2938;--il-ln:#f4f0e7;--il-nd:#f4f0e7;--il-p2:#2a5a70}}
+:root[data-theme="dark"]{--il-pa:#f4f0e7;--il-pa2:#c9c1af;--il-scr:#1e4a5e;--il-cl:#f4f0e7;--il-cl2:#cfc7b5;--il-ar:#0b2938;--il-ln:#f4f0e7;--il-nd:#f4f0e7;--il-p2:#2a5a70}
+.ilus{display:block;width:100%;height:auto}
+.ini-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:16px;align-items:center;padding:20px 24px;overflow:hidden}
+.ini-hero h2{font-size:1.6rem}
+.ini-hero .ilus{max-height:210px;margin:-10px 0}
+.vacio{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:var(--muted);padding:8px 0 4px}
+.vacio .ilus{width:min(220px,70%)}
+.onb-ilus{max-width:320px}
+@media (max-width:700px){.ini-hero{grid-template-columns:minmax(0,1fr)}.ini-hero .ilus{max-width:300px;margin:0 auto}}
