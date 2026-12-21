@@ -95,7 +95,10 @@ export function estadoConciliacion(libroTodo, concs, actual) {
   const desde = previas.length ? inicioMes([...previas].sort((a, b) => a.periodo.localeCompare(b.periodo))[0].periodo) : ini;
   const cruzL = new Set(), cruzB = new Set();
   for (const c of previas) for (const x of c.cruces || []) { x.l.forEach(k => cruzL.add(k)); x.b.forEach(k => cruzB.add(k)); }
-  const libro = libroTodo.filter(m => m.fecha <= fin && m.fecha >= desde && (m.fecha >= ini || !cruzL.has(m.key)));
+  // Los saldos iniciales (comprobante SI) no son movimientos del banco: cuentan en el saldo de libros pero no se concilian.
+  // Así, cuando el saldo inicial de la cuenta quedó con fecha dentro del mes, no aparece como consignación en tránsito.
+  const libro = libroTodo.filter(m => m.tipo !== 'SI' && m.fecha <= fin && m.fecha >= desde && (m.fecha >= ini || !cruzL.has(m.key)));
+  const saldoInicialMes = r2(libroTodo.filter(m => m.tipo === 'SI' && m.fecha >= ini && m.fecha <= fin).reduce((s, m) => s + m.valor, 0));
   const banco = [...previas.flatMap(c => (c.extracto || []).filter(b => !cruzB.has(b.id)).map(b => ({ ...b, anterior: c.periodo }))), ...(actual.extracto || [])];
   const cruces = (actual.cruces || []).filter(x => x.l.every(k => libro.some(m => m.key === k)) && x.b.every(k => banco.some(b => b.id === k)));
   const enL = new Set(cruces.flatMap(x => x.l)), enB = new Set(cruces.flatMap(x => x.b));
@@ -107,7 +110,7 @@ export function estadoConciliacion(libroTodo, concs, actual) {
   const ncBanco = r2(pendB.filter(b => valorBanco(b) > 0).reduce((s, b) => s + valorBanco(b), 0));
   const ndBanco = r2(-pendB.filter(b => valorBanco(b) < 0).reduce((s, b) => s + valorBanco(b), 0));
   const segunBanco = r2(saldoExtracto + transito - noCobrados), segunLibros = r2(saldoLibros + ncBanco - ndBanco);
-  return { libro, banco, cruces, enL, enB, pendL, pendB, saldoLibros, saldoExtracto, transito, noCobrados, ncBanco, ndBanco, segunBanco, segunLibros, diferencia: r2(segunBanco - segunLibros) };
+  return { saldoInicialMes, libro, banco, cruces, enL, enB, pendL, pendB, saldoLibros, saldoExtracto, transito, noCobrados, ncBanco, ndBanco, segunBanco, segunLibros, diferencia: r2(segunBanco - segunLibros) };
 }
 
 // Cuenta contrapartida sugerida para una partida del banco, según su descripción (la primera auxiliar que exista).

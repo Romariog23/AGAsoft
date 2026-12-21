@@ -2656,7 +2656,7 @@ function pintarConciliacion() {
       <p class="hint">${(c.extracto || []).length} movimientos en el extracto del mes${e.banco.length > (c.extracto || []).length ? ` y ${e.banco.length - (c.extracto || []).length} pendientes de meses anteriores` : ''}. El archivo debe traer Fecha y Débito/Crédito (o Valor con signo); Descripción y Referencia son opcionales.</p>
     </section>
     <section class="panel stack" data-pleg="conf">
-      <div class="vhead"><div><h3>Libro auxiliar vs. extracto</h3><p class="hint">${e.cruces.length} cruces · ${e.pendL.length} pendientes en libros · ${e.pendB.length} pendientes en el banco</p></div>
+      <div class="vhead"><div><h3>Libro auxiliar vs. extracto</h3><p class="hint">${e.cruces.length} cruces · ${e.pendL.length} pendientes en libros · ${e.pendB.length} pendientes en el banco${e.saldoInicialMes ? ` · el saldo inicial de ${money(e.saldoInicialMes)} con fecha de este mes no se concilia (no es un movimiento del banco)` : ''}</p></div>
         ${cerrada ? '' : `<div class="row"><span class="hint mono" id="cnSum">${sel.l.length || sel.b.length ? `Libro ${money(sumSel)} · Banco ${money(sumSelB)}` : 'Marca uno o varios de cada lado que sumen lo mismo'}</span><button id="cnCruzar" ${sel.l.length && sel.b.length && Math.abs(sumSel - sumSelB) < 0.005 ? '' : 'disabled'}>Cruzar seleccionados</button></div>`}</div>
       <div class="row hint"><span class="tag ok">Cruzado</span> <span class="tag warn">Solo en libros</span> <span class="tag bad">Solo en el banco</span></div>
       <div class="conc-cols">
