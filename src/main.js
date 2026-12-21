@@ -2641,6 +2641,8 @@ function pintarConciliacion() {
   const chk = (lado, id, enCruce) => cerrada ? (enCruce ? '✓' : '') : enCruce ? `<button type="button" class="ghost sm" data-des="${lado}:${esc(id)}" title="Deshacer este cruce">✓</button>` : `<input type="checkbox" data-s${lado}="${esc(id)}" ${sel[lado].includes(id) ? 'checked' : ''} aria-label="Escoger">`;
   const sumSel = r2(e.libro.filter(x => sel.l.includes(x.key)).reduce((s, x) => s + x.valor, 0)), sumSelB = r2(e.banco.filter(b => sel.b.includes(b.id)).reduce((s, b) => s + valorBanco(b), 0));
   const dm = f => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+  // Casilla del encabezado: marca o quita todas las pendientes de ese lado.
+  const todosChk = (lado, ids) => cerrada || !ids.length ? '' : `<input type="checkbox" data-todos="${lado}" ${ids.every(id => sel[lado].includes(id)) ? 'checked' : ''} title="Marcar todas las pendientes" aria-label="Marcar todas las pendientes">`;
   // Filtro por concepto de las partidas que están solo en el banco (para contabilizar juntas, p. ej. todo el 4x1000 del mes).
   const conceptos = conceptosBanco(e.pendB).filter(x => x.n > 1); // los de una sola partida no se agrupan
   if (concOpc.concepto && !conceptos.some(x => x.concepto === concOpc.concepto)) concOpc.concepto = '';
@@ -2657,13 +2659,13 @@ function pintarConciliacion() {
     </section>
     <section class="panel stack" data-pleg="conf">
       <div class="vhead"><div><h3>Libro auxiliar vs. extracto</h3><p class="hint">${e.cruces.length} cruces · ${e.pendL.length} pendientes en libros · ${e.pendB.length} pendientes en el banco${e.saldoInicialMes ? ` · el saldo inicial de ${money(e.saldoInicialMes)} con fecha de este mes no se concilia (no es un movimiento del banco)` : ''}</p></div>
-        ${cerrada ? '' : `<div class="row"><span class="hint mono" id="cnSum">${sel.l.length || sel.b.length ? `Libro ${money(sumSel)} · Banco ${money(sumSelB)}` : 'Marca uno o varios de cada lado que sumen lo mismo'}</span><button id="cnCruzar" ${sel.l.length && sel.b.length && Math.abs(sumSel - sumSelB) < 0.005 ? '' : 'disabled'}>Cruzar seleccionados</button></div>`}</div>
+        ${cerrada ? '' : `<div class="row"><span class="hint mono" id="cnSum">${sel.l.length || sel.b.length ? `Libro ${money(sumSel)} · Banco ${money(sumSelB)}${sel.l.length && sel.b.length && Math.abs(sumSel - sumSelB) >= 0.005 ? ` · diferencia ${money(r2(sumSel - sumSelB))}` : ''}` : 'Marca uno o varios de cada lado que sumen lo mismo'}</span>${e.pendL.length && e.pendB.length ? `<button type="button" class="ghost" id="cnTodo">${sel.l.length === e.pendL.length && sel.b.length === e.pendB.length ? 'Quitar marcas' : 'Marcar todas las pendientes'}</button>` : ''}<button id="cnCruzar" ${sel.l.length && sel.b.length && Math.abs(sumSel - sumSelB) < 0.005 ? '' : 'disabled'}>Cruzar seleccionados</button></div>`}</div>
       <div class="row hint"><span class="tag ok">Cruzado</span> <span class="tag warn">Solo en libros</span> <span class="tag bad">Solo en el banco</span></div>
       <div class="conc-cols">
-        <div><h4>Libro auxiliar · ${esc(cuenta)} ${esc(nomCta(cuenta))}</h4><div class="tbl-wrap"><table class="tbl conc"><thead><tr><th></th><th>Fecha</th><th>Documento y tercero</th><th class="r">Débito</th><th class="r">Crédito</th></tr></thead><tbody>
+        <div><h4>Libro auxiliar · ${esc(cuenta)} ${esc(nomCta(cuenta))}</h4><div class="tbl-wrap"><table class="tbl conc"><thead><tr><th>${todosChk('l', e.pendL.map(x => x.key))}</th><th>Fecha</th><th>Documento y tercero</th><th class="r">Débito</th><th class="r">Crédito</th></tr></thead><tbody>
           ${e.libro.map(x => `<tr class="c-${estadoL(x)}"><td>${chk('l', x.key, e.enL.has(x.key))}</td><td class="nowrap mono" title="${fCor(x.fecha)}">${dm(x.fecha)}</td><td><span class="nowrap">${linkDoc(x)}</span>${x.tercero_id ? `<div class="muted ell">${esc(terc(x.tercero_id)?.nombre || '')}</div>` : ''}</td><td class="r mono">${valor(x.debito)}</td><td class="r mono">${valor(x.credito)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin movimientos en el mes.</td></tr>'}
           <tr class="strong"><td></td><td colspan="2">Saldo final libros</td><td class="r mono" colspan="2">${money(e.saldoLibros)}</td></tr></tbody></table></div></div>
-        <div><h4>Extracto del banco</h4><div class="tbl-wrap"><table class="tbl conc"><thead><tr><th></th><th>Fecha</th><th>Descripción</th><th class="r">Débito</th><th class="r">Crédito</th>${cerrada ? '' : '<th></th>'}</tr></thead><tbody>
+        <div><h4>Extracto del banco</h4><div class="tbl-wrap"><table class="tbl conc"><thead><tr><th>${todosChk('b', e.pendB.map(x => x.id))}</th><th>Fecha</th><th>Descripción</th><th class="r">Débito</th><th class="r">Crédito</th>${cerrada ? '' : '<th></th>'}</tr></thead><tbody>
           ${e.banco.map(b => `<tr class="c-${estadoB(b)}"><td>${chk('b', b.id, e.enB.has(b.id))}</td><td class="nowrap mono" title="${fCor(b.fecha)}">${dm(b.fecha)}</td><td class="ell2">${esc(b.descripcion)}${b.referencia ? ` <span class="muted">${esc(b.referencia)}</span>` : ''}${b.anterior ? ` <span class="tag">${esc(mesTxt(b.anterior))}</span>` : ''}</td><td class="r mono">${valor(b.debito)}</td><td class="r mono">${valor(b.credito)}</td>${cerrada ? '' : `<td>${!b.anterior && !e.enB.has(b.id) ? `<button type="button" class="ghost sm" data-qb="${esc(b.id)}" aria-label="Quitar">✕</button>` : ''}</td>`}</tr>`).join('') || `<tr><td colspan="6" class="muted">Carga el extracto del mes.</td></tr>`}
           <tr class="strong"><td></td><td colspan="2">Saldo final extracto</td><td class="r mono" colspan="2">${money(e.saldoExtracto)}</td>${cerrada ? '' : '<td></td>'}</tr></tbody></table></div></div>
       </div>
@@ -2747,6 +2749,9 @@ function pintarConciliacion() {
       $('cnSum').textContent = `Libro ${money(a)} · Banco ${money(b)}${sel.l.length && sel.b.length && Math.abs(a - b) >= 0.005 ? ` · diferencia ${money(r2(a - b))}` : ''}`;
       $('cnCruzar').disabled = !(sel.l.length && sel.b.length && Math.abs(a - b) < 0.005);
     });
+    const marcar = (lado, on) => { sel[lado] = on ? (lado === 'l' ? e.pendL.map(x => x.key) : e.pendB.map(x => x.id)) : []; };
+    out.querySelectorAll('[data-todos]').forEach(ch => ch.onchange = () => { marcar(ch.dataset.todos, ch.checked); pintarConciliacion(); });
+    $('cnTodo') && ($('cnTodo').onclick = () => { const on = !(sel.l.length === e.pendL.length && sel.b.length === e.pendB.length); marcar('l', on); marcar('b', on); pintarConciliacion(); });
     $('cnCruzar').onclick = () => {
       const ls = e.libro.filter(x => sel.l.includes(x.key)), bs = e.banco.filter(b => sel.b.includes(b.id));
       if (!cuadraCruce(ls, bs)) return fail(new Error('Lo escogido no suma lo mismo en los dos lados.'));
