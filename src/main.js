@@ -2613,6 +2613,7 @@ function vConciliacion(m) {
   m.querySelectorAll('[data-per]').forEach(r => r.onclick = () => { concOpc.periodo = r.dataset.per; concOpc.sel = { l: [], b: [] }; vConciliacion(m); });
   pintarConciliacion();
 }
+const concPleg = () => { if (!concOpc.pleg) { try { concOpc.pleg = JSON.parse(localStorage.getItem('agasoft-conc-pleg') || '{}'); } catch (_) { concOpc.pleg = {}; } } return concOpc.pleg; };
 const mesTxt = p => { const t = new Date(p + '-15T12:00:00').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
 function pintarConciliacion() {
   const out = $('cnOut'); if (!out) return;
@@ -2645,7 +2646,7 @@ function pintarConciliacion() {
   if (concOpc.concepto && !conceptos.some(x => x.concepto === concOpc.concepto)) concOpc.concepto = '';
   const concFil = concOpc.concepto || '', pendB = concFil ? e.pendB.filter(b => conceptoBanco(b) === concFil) : e.pendB;
   out.innerHTML = `
-    <section class="panel stack">
+    <section class="panel stack" data-pleg="ext">
       <div class="vhead"><h3>Extracto de ${mesTxt(p)}${cerrada ? ' <span class="tag ok">Cerrada</span>' : ''}</h3>
         ${cerrada ? '<button id="cnReabrir" class="ghost">Reabrir</button>' : `<div class="row"><label class="btn">Cargar extracto (Excel o CSV)<input type="file" id="cnFile" accept=".xlsx,.csv,text/csv" hidden></label><button id="cnMan" class="ghost">Agregar a mano</button><button id="cnPlt" class="ghost">Descargar plantilla</button></div>`}</div>
       <div class="row filters">
@@ -2654,7 +2655,7 @@ function pintarConciliacion() {
       </div>
       <p class="hint">${(c.extracto || []).length} movimientos en el extracto del mes${e.banco.length > (c.extracto || []).length ? ` y ${e.banco.length - (c.extracto || []).length} pendientes de meses anteriores` : ''}. El archivo debe traer Fecha y Débito/Crédito (o Valor con signo); Descripción y Referencia son opcionales.</p>
     </section>
-    <section class="panel stack">
+    <section class="panel stack" data-pleg="conf">
       <div class="vhead"><div><h3>Libro auxiliar vs. extracto</h3><p class="hint">${e.cruces.length} cruces · ${e.pendL.length} pendientes en libros · ${e.pendB.length} pendientes en el banco</p></div>
         ${cerrada ? '' : `<div class="row"><span class="hint mono" id="cnSum">${sel.l.length || sel.b.length ? `Libro ${money(sumSel)} · Banco ${money(sumSelB)}` : 'Marca uno o varios de cada lado que sumen lo mismo'}</span><button id="cnCruzar" ${sel.l.length && sel.b.length && Math.abs(sumSel - sumSelB) < 0.005 ? '' : 'disabled'}>Cruzar seleccionados</button></div>`}</div>
       <div class="row hint"><span class="tag ok">Cruzado</span> <span class="tag warn">Solo en libros</span> <span class="tag bad">Solo en el banco</span></div>
@@ -2667,7 +2668,7 @@ function pintarConciliacion() {
           <tr class="strong"><td></td><td colspan="2">Saldo final extracto</td><td class="r mono" colspan="2">${money(e.saldoExtracto)}</td>${cerrada ? '' : '<td></td>'}</tr></tbody></table></div></div>
       </div>
     </section>
-    <section class="panel stack" id="cnRes">
+    <section class="panel stack" id="cnRes" data-pleg="conc">
       <div class="vhead"><h3>Conciliación</h3><div class="row"><button id="cnCsv" class="ghost">Descargar CSV</button>${cerrada ? '' : `<button id="cnCerrar" class="primary" ${Math.abs(e.diferencia) < 0.005 && !e.pendB.length && c.saldo_extracto !== null && c.saldo_extracto !== '' ? '' : 'disabled'} title="Se cierra cuando la diferencia es cero y no quedan partidas del banco sin contabilizar">Cerrar conciliación</button>`}</div></div>
       <section class="kpis"><div class="kpi"><span>Saldo según extracto</span><b class="mono">${money(e.saldoExtracto)}</b></div><div class="kpi"><span>Saldo según libros</span><b class="mono">${money(e.saldoLibros)}</b></div>
         <div class="kpi ${Math.abs(e.diferencia) < 0.005 ? '' : 'warn'}"><span>Diferencia sin explicar</span><b class="mono">${money(e.diferencia)}</b></div><div class="kpi"><span>Por contabilizar</span><b>${e.pendB.length} partidas</b></div></section>
@@ -2691,6 +2692,15 @@ function pintarConciliacion() {
           <label class="bm-todos"><input type="checkbox" id="cnAgr" checked> Una sola línea por concepto</label>
           <button id="cnContab" class="primary">Contabilizar</button></div>` : ''}` : '<p class="muted">Todo está cruzado.</p>'}
     </section>`;
+  // Secciones desplegables: se abren y cierran tocando el título; queda recordado en este navegador.
+  out.querySelectorAll('[data-pleg]').forEach(sec => {
+    const k = sec.dataset.pleg, h = sec.querySelector('.vhead h3'); if (!h) return;
+    const poner = cerr => { sec.classList.toggle('plegado', cerr); h.setAttribute('aria-expanded', String(!cerr)); };
+    h.classList.add('pleg-t'); h.tabIndex = 0; h.setAttribute('role', 'button'); h.title = 'Mostrar u ocultar';
+    poner(!!concPleg()[k]);
+    const alternar = () => { const g = concPleg(); g[k] = !g[k]; try { localStorage.setItem('agasoft-conc-pleg', JSON.stringify(g)); } catch (_) { /* sin almacenamiento */ } concOpc.pleg = g; poner(g[k]); };
+    h.onclick = alternar; h.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternar(); } };
+  });
   const guardarYPintar = async cambios => { try { await guardarConc({ ...c, ...cambios }); concOpc.sel = { l: [], b: [] }; vConciliacion(concOpc.m); } catch (er) { fail(er); } };
   if (cerrada) {
     $('cnReabrir').onclick = () => {
