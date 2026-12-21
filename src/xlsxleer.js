@@ -5,6 +5,9 @@
 const u16 = (b, i) => b[i] | (b[i + 1] << 8);
 const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
 
+// Algunos bancos generan el Excel con prefijo en las etiquetas (<x:row>, <x:c>, <x:v>): se quita para leerlo igual.
+const sinPrefijo = xml => xml.replace(/<(\/?)[A-Za-z_][\w.-]*:/g, '<$1');
+
 async function inflar(datos) {
   const s = new Blob([datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(s).arrayBuffer());
@@ -19,7 +22,7 @@ function entradas(buf) {
     const metodo = u16(b, p + 10), tam = u32(b, p + 20), ln = u16(b, p + 28), lx = u16(b, p + 30), lc = u16(b, p + 32), off = u32(b, p + 42);
     const nombre = new TextDecoder().decode(b.subarray(p + 46, p + 46 + ln));
     const ini = off + 30 + u16(b, off + 26) + u16(b, off + 28), datos = b.subarray(ini, ini + tam);
-    out[nombre] = async () => new TextDecoder().decode(metodo === 0 ? datos : await inflar(datos));
+    out[nombre] = async () => sinPrefijo(new TextDecoder().decode(metodo === 0 ? datos : await inflar(datos)));
     p += 46 + ln + lx + lc;
   }
   return out;

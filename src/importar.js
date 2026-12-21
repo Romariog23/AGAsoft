@@ -111,6 +111,23 @@ function parseFecha(v) {
   if (m) return fechaOk(m[3], m[2], m[1]);
   return '';
 }
+// Fechas de extracto que vienen sin año (Bancolombia: "4/11" = día/mes): el año sale de la fecha de referencia
+// (la más reciente que traiga el encabezado del archivo, p. ej. "Hasta 2026/11/30"). Si así queda más de un mes
+// después de la referencia, es del año anterior (extracto que cruza de diciembre a enero).
+function fechaExtracto(v, ref) {
+  const f = parseFecha(v); if (f) return f;
+  const m = String(v ?? '').trim().match(/^(\d{1,2})[-/.](\d{1,2})$/);
+  if (!m || !ref) return '';
+  const y = Number(ref.slice(0, 4)), g = fechaOk(y, m[2], m[1]);
+  if (!g) return '';
+  return (new Date(g) - new Date(ref)) / 864e5 > 31 ? fechaOk(y - 1, m[2], m[1]) : g;
+}
+// Fecha más reciente que aparece en las primeras filas (encabezado del extracto: Desde / Hasta).
+function fechaReferencia(rows, hasta = rows.length) {
+  let r = '';
+  for (const fila of rows.slice(0, hasta)) for (const c of fila || []) { const f = parseFecha(c); if (f > r) r = f; }
+  return r;
+}
 function fechaOk(y, mo, d) {
   const f = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const t = new Date(f + 'T00:00:00Z');
@@ -282,4 +299,4 @@ function prepararSaldos(filas, ctx) {
 }
 
 export { prepararSaldos };
-export { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, parseValor, parseFecha, leerId };
+export { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, parseValor, parseFecha, fechaExtracto, fechaReferencia, leerId };
