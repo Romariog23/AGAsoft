@@ -4762,7 +4762,7 @@ function formCuenta(c = {}, padre = '', opc = {}) {
 let balOpc = { nivel: '4', tercero: '', detalle: '' };
 function vBalance(m) {
   const terceros = [...S.d.terceros].sort((a, b) => a.nombre.localeCompare(b.nombre));
-  m.innerHTML = `<header class="vhead"><h2>Balance de prueba</h2><button id="csv">Descargar CSV</button></header>
+  m.innerHTML = `<header class="vhead"><h2>Balance de prueba</h2><div class="row noprint"><button id="csv" class="ghost">Descargar CSV</button><button id="xls">Descargar Excel</button><button class="primary" id="pdf">Imprimir o PDF</button></div></header>
     ${filtroFechas('fb', true, () => pintar())}
     <div class="row filters"><div><label for="niv">Nivel</label><select id="niv">${opts([['1', 'Clase'], ['2', 'Grupo'], ['4', 'Cuenta'], ['6', 'Subcuenta'], ['8', 'Auxiliar']], balOpc.nivel)}</select></div>
       <div class="grow"><label for="bter">Tercero</label><select id="bter"><option value="">Todos los terceros</option>${terceros.map(t => `<option value="${t.id}" ${t.id === balOpc.tercero ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></div>
@@ -4790,8 +4790,9 @@ function vBalance(m) {
   // Para ver los terceros hay que llegar al nivel auxiliar.
   sinModulo('bdet', 'informes', () => { balOpc.detalle = ''; });
   $('bdet').onchange = () => { balOpc.detalle = $('bdet').value; if (balOpc.detalle) { balOpc.nivel = '8'; $('niv').value = '8'; } pintar(); };
-  ligarCC(pintar);
+  ligarCC(pintar); exportarEF(balOpc.tercero ? 'Balance de prueba por tercero' : 'Balance de prueba', 'balance-prueba', pintar);
   $('csv').onclick = () => {
+    if (!b) pintar();
     const n = Number(balOpc.nivel), filas = [['Código', 'Cuenta', 'Tercero', 'Identificación', 'Saldo anterior', 'Débitos', 'Créditos', 'Saldo final']];
     const v = x => String(x).replace('.', ',');
     for (const f of b.filas.filter(f => f.codigo.length <= n)) {
@@ -4847,9 +4848,78 @@ const linkDocTxt = g => { const h = g.origen === 'nomina' ? `#/nominadoc/${g.doc
 function descargarXlsx(nombre, hojas) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xlsx(hojas)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// Exportar un estado financiero tal como se ve en pantalla (#out): a Excel y a PDF (con la impresión del navegador).
+// Lo que está desplegado (rubros abiertos, terceros, nivel escogido) es lo que sale en el archivo.
+const BOTONES_EF = '<div class="row noprint"><button id="xls">Descargar Excel</button><button class="primary" id="pdf">Imprimir o PDF</button></div>';
+// Texto de una cifra en pantalla ($ 1.234,56 o -$ 1,234.56) → número; null si no es una cifra.
+function numPantalla(t) {
+  const f = fmtEmp(); let s = String(t || '').replace(/[$\s\u00a0]/g, '');
+  if (!/^-?\d[\d.,]*$/.test(s)) return null;
+  s = s.split(f.miles).join(''); if (f.miles === '.') s = s.replace(',', '.');
+  const n = Number(s); return Number.isFinite(n) ? n : null;
+}
+const txtLineas = el => { if (!el) return []; const c = el.cloneNode(true); c.querySelectorAll('br').forEach(b => b.replaceWith('\n')); return c.textContent.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean); };
+const txt1 = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+// Filas de Excel a partir del informe pintado: encabezado (empresa, NIT, título, periodo) y luego rubros, cuentas y tablas.
+function filasInforme(out) {
+  const filas = [], negritas = [];
+  const add = (f, neg) => { if (neg) negritas.push(filas.length); filas.push(f); };
+  const cab = out.querySelector('.inf-head');
+  if (cab) { add([txt1(cab.querySelector('h2'))], true); add([txt1(cab.querySelector('p'))]); add([txt1(cab.querySelector('.rep-num span'))], true); txtLineas(cab.querySelector('.inf-per')).forEach(x => add([x])); add([]); }
+  let anchos = [14, 60, 20];
+  const valorDe = el => { const v = numPantalla(txt1(el)); return v ?? txt1(el); };
+  // Una línea de rubro o total: [código, concepto, valor].
+  const linea = (el, neg, sangria = '') => { const sp = [...el.children].filter(x => x.tagName === 'SPAN'); add(['', sangria + txt1(sp[0]), valorDe(sp[sp.length - 1])], neg); };
+  const cuenta = el => {
+    const sp = [...el.children].filter(x => x.tagName === 'SPAN'), cod = sp[0]?.querySelector('.mono');
+    const nombre = cod ? txt1(sp[0]).slice(txt1(cod).length).trim() : txt1(sp[0]);
+    if (el.classList.contains('ter')) add(['', '      ' + nombre, valorDe(sp[sp.length - 1])]);
+    else add([cod ? txt1(cod) : '', (cod && cod.textContent.length > 4 ? '   ' : '') + nombre, valorDe(sp[sp.length - 1])], el.classList.contains('n2'));
+  };
+  const tabla = t => {
+    const rows = [...t.querySelectorAll('tr')];
+    for (const tr of rows) {
+      const cs = [...tr.children]; const f = [];
+      cs.forEach(c => { f.push(c.classList.contains('r') ? valorDe(c) : txt1(c)); for (let i = 1; i < (+c.getAttribute('colspan') || 1); i++) f.push(''); });
+      add(f, tr.parentElement.tagName === 'THEAD' || tr.classList.contains('strong') || tr.classList.contains('erc-tit') || /\b(tot|sub)\b/.test(tr.className));
+    }
+    const n = Math.max(...rows.map(r => [...r.children].reduce((s, c) => s + (+c.getAttribute('colspan') || 1), 0)));
+    anchos = Array.from({ length: n }, (_, i) => i === 0 ? 45 : Math.min(40, Math.max(14, ...rows.map(r => txt1(r.children[i]).length + 2))));
+  };
+  const recorrer = el => {
+    for (const x of el.children) {
+      if (x.classList.contains('inf-head') || x.classList.contains('noprint') || x.classList.contains('no-print') || x.classList.contains('hint') || x.tagName === 'BUTTON') continue;
+      if (x.classList.contains('ef-ayuda')) continue;
+      if (x.tagName === 'H3' || x.tagName === 'H4') add(['', txt1(x)], true);
+      else if (x.tagName === 'DETAILS') { linea(x.querySelector('summary'), false); if (x.open) [...x.children].filter(c => c.classList.contains('inf-c')).forEach(cuenta); }
+      else if (x.classList.contains('inf-l')) linea(x, /\b(tot|sub|head)\b/.test(x.className));
+      else if (x.classList.contains('inf-c')) cuenta(x);
+      else if (x.tagName === 'TABLE') tabla(x);
+      else if (x.tagName === 'P') { if (x.classList.contains('rep-small')) { const c = x.cloneNode(true); c.querySelectorAll('.ef-ayuda').forEach(e => e.remove()); add([txt1(c)]); } else if (/okmsg|err/.test(x.className)) { add([]); add([txt1(x)]); } }
+      else recorrer(x);
+    }
+  };
+  recorrer(out);
+  return { filas, negritas, anchos };
+}
+// Conecta los botones Excel y PDF. Si el informe aún no se ha generado, lo genera primero.
+function exportarEF(titulo, archivo, pintar, periodo = () => `${F.desde ? F.desde + '-a-' : ''}${F.hasta}`) {
+  const listo = () => { const o = $('out'); if (!o.querySelector('.inf-head')) pintar(); return o; };
+  $('xls').onclick = () => {
+    if (!tieneModulo(S.plan, 'avanzados')) return fail(new Error('Exportar informes a Excel está incluido en el plan Empresa. Mira Mi plan.'));
+    const { filas, negritas, anchos } = filasInforme(listo());
+    descargarXlsx(`${archivo}-${emp().nit || ''}-${periodo()}.xlsx`, [{ nombre: titulo.slice(0, 31), filas, negritas, anchos, encabezado: false }]);
+  };
+  // En el PDF van las cifras, sin ayudas de pantalla; las tablas con muchas columnas salen en hoja horizontal.
+  $('pdf').onclick = () => {
+    const c = listo().cloneNode(true); c.querySelectorAll('.ef-ayuda, .hint, .no-print, .noprint, button').forEach(e => e.remove());
+    const ancho = [...c.querySelectorAll('table')].some(t => (t.rows[0]?.cells.length || 0) > 5);
+    botonImprimir(titulo, () => ancho ? `<div class="ef-ancho">${c.innerHTML}</div>` : c.innerHTML);
+  };
+}
 function vAuxGeneral(m) {
   let tercero = '', limite = 200;
-  m.innerHTML = `<header class="vhead"><h2>Auxiliar general detallado</h2><div class="row"><button id="xls">Descargar Excel</button><button class="ghost" onclick="print()">Imprimir</button></div></header>
+  m.innerHTML = `<header class="vhead"><h2>Auxiliar general detallado</h2><div class="row"><button id="xls">Descargar Excel</button><button class="ghost" id="auxImp">Imprimir</button></div></header>
     <div class="row filters"><div class="grow"><label for="ter">Tercero</label><select id="ter"><option value="">Todos</option>${[...S.d.terceros].sort((a, b) => a.nombre.localeCompare(b.nombre)).map(t => `<option value="${t.id}">${esc(t.nombre)}</option>`).join('')}</select></div></div>
     ${filtroFechas('fag', true, () => { limite = 200; pintar(); })}${filtroCC()}
     <p class="hint">Todos los movimientos de todas las cuentas en orden de fecha del documento, con las partidas de cada comprobante juntas.</p>
@@ -4865,6 +4935,7 @@ function vAuxGeneral(m) {
     if ($('mas')) $('mas').onclick = () => { limite += 500; pintar(); };
   };
   $('ter').onchange = () => { tercero = $('ter').value; limite = 200; pintar(); };
+  $('auxImp').onclick = () => { if (!$('out').querySelector('.inf-head')) pintar(); botonImprimir('Auxiliar general detallado', () => $('out').innerHTML); };
   $('xls').onclick = () => {
     const r = calc(), e = emp();
     descargarXlsx(`auxiliar-general-${e.nit || ''}-${F.desde || 'inicio'}-a-${F.hasta}.xlsx`, hojasAuxiliarGeneral(r, { empresa: e, desde: F.desde, hasta: F.hasta, nomCta, tercero: terc, generado: new Date().toLocaleString('es-CO') }));
@@ -4930,21 +5001,21 @@ function lineaInforme(x) {
     : `<div class="inf-l plain"><span>${esc(x.nombre)}</span><span class="mono">${money(x.valor)}</span></div>`;
 }
 function vEsf(m) {
-  m.innerHTML = `<header class="vhead"><h2>Estado de situación financiera</h2></header>${filtroFechas('fe', false, () => pintar())}${selNivelInf()}${filtroCC()}<section class="panel" id="out"></section>`;
+  m.innerHTML = `<header class="vhead"><h2>Estado de situación financiera</h2>${BOTONES_EF}</header>${filtroFechas('fe', false, () => pintar())}${selNivelInf()}${filtroCC()}<section class="panel" id="out"></section>`;
   const pintar = () => {
     const e = situacionFinanciera(movsInf(null, F.hasta), S.d.cuentas, F.hasta);
-    $('out').innerHTML = cabInforme('Estado de situación financiera', `${infOpc.tercero ? esc(terc(infOpc.tercero)?.nombre || '') + '<br>' : ''}${ccFiltroTxt() ? esc(ccFiltroTxt()) + '<br>' : ''}A ${fFecha(F.hasta)}`) + `<p class="rep-small">Bajo NIIF para Pymes (Decreto 2420 de 2015, Grupo 2). Cifras en pesos colombianos. ${infOpc.nivel === '0' ? 'Toca un rubro para ver las cuentas del PUC que lo forman.' : 'Cada rubro muestra sus cuentas del PUC hasta el nivel escogido. Toca una cuenta para ver su libro auxiliar.'}</p>
+    $('out').innerHTML = cabInforme('Estado de situación financiera', `${infOpc.tercero ? esc(terc(infOpc.tercero)?.nombre || '') + '<br>' : ''}${ccFiltroTxt() ? esc(ccFiltroTxt()) + '<br>' : ''}A ${fFecha(F.hasta)}`) + `<p class="rep-small">Bajo NIIF para Pymes (Decreto 2420 de 2015, Grupo 2). Cifras en pesos colombianos. <span class="ef-ayuda">${infOpc.nivel === '0' ? 'Toca un rubro para ver las cuentas del PUC que lo forman.' : 'Cada rubro muestra sus cuentas del PUC hasta el nivel escogido. Toca una cuenta para ver su libro auxiliar.'}</span></p>
       <div class="inf">${e.grupos.map(g => `<section class="inf-g"><h3>${g.titulo}</h3>${g.secciones.map(sx => sx.lineas.length ? `${sx.titulo ? `<h4>${sx.titulo}</h4>` : ''}${sx.lineas.map(lineaInforme).join('')}<div class="inf-l sub"><span>Total ${(sx.titulo || g.titulo).toLowerCase()}</span><span class="mono">${money(sx.lineas.reduce((s, x) => s + x.valor, 0))}</span></div>` : '').join('') || '<p class="muted">Sin saldos.</p>'}
         <div class="inf-l tot"><span>Total ${g.titulo.toLowerCase()}</span><span class="mono">${money(g.total)}</span></div></section>`).join('')}
         <div class="inf-l tot big"><span>Total pasivo y patrimonio</span><span class="mono">${money(e.pasivo + e.patrimonio)}</span></div></div>
       ${e.cuadra ? '<p class="okmsg">El activo es igual al pasivo más el patrimonio.</p>' : `<p class="err">No cuadra: diferencia de ${money(e.activo - e.pasivo - e.patrimonio)}. Revisa la homologación de las cuentas.</p>`}
       <p class="hint">El resultado del ejercicio incluye los ingresos, costos y gastos que aún no se han cerrado contra la cuenta 36.</p>`;
   };
-  filtrosInf(pintar); ligarCC(pintar);
+  filtrosInf(pintar); ligarCC(pintar); exportarEF('Estado de situación financiera', 'estado-situacion-financiera', pintar, () => F.hasta);
   alGenerar(pintar);
 }
 function vEr(m) {
-  m.innerHTML = `<header class="vhead"><h2>Estado de resultados</h2></header>${filtroFechas('fr', true, () => pintar())}${selNivelInf()}${filtroCC()}<section class="panel" id="out"></section>`;
+  m.innerHTML = `<header class="vhead"><h2>Estado de resultados</h2>${BOTONES_EF}</header>${filtroFechas('fr', true, () => pintar())}${selNivelInf()}${filtroCC()}<section class="panel" id="out"></section>`;
   const pintar = () => {
     // El cierre contable no se muestra en el estado de resultados (lo dejaría en cero).
     const r = estadoResultados(movsInf(F.desde, F.hasta).filter(x => x.tipo !== 'CI'), S.d.cuentas, F.desde, F.hasta);
@@ -4952,7 +5023,7 @@ function vEr(m) {
       <div class="inf">${r.secciones.map(sx => sx.total ? `<div class="inf-l tot ${sx.final ? 'big' : ''}"><span>${sx.total}</span><span class="mono">${money(sx.valor)}</span></div>`
         : sx.lineas.length ? `<h4>${sx.titulo}${sx.resta ? ' <span class="muted">(menos)</span>' : ''}</h4>${sx.lineas.map(lineaInforme).join('')}` : '').join('')}</div>`;
   };
-  filtrosInf(pintar); ligarCC(pintar);
+  filtrosInf(pintar); ligarCC(pintar); exportarEF('Estado de resultados', 'estado-resultados', pintar);
   alGenerar(pintar);
 }
 
@@ -5118,7 +5189,7 @@ function vErComp(m, porCC = false) {
   if (!anios.includes(ercOpc.anio)) { ercOpc.anio = anios[0]; ercOpc.meses = null; }
   const ts = [...S.d.terceros].sort((a, b) => a.nombre.localeCompare(b.nombre));
   const titulo = porCC ? 'Estado de resultados por centro de costo' : 'Estado de resultados comparativo';
-  m.innerHTML = `<header class="vhead"><div><h2>${titulo}</h2><p class="sub">${porCC ? 'Una columna por cada centro del nivel escogido, más lo que no tiene centro. El total es igual al estado de resultados.' : 'Una columna por cada mes que escojas, con el total al final.'}</p></div><button id="csv">Descargar CSV</button></header>
+  m.innerHTML = `<header class="vhead"><div><h2>${titulo}</h2><p class="sub">${porCC ? 'Una columna por cada centro del nivel escogido, más lo que no tiene centro. El total es igual al estado de resultados.' : 'Una columna por cada mes que escojas, con el total al final.'}</p></div><div class="row noprint"><button id="csv" class="ghost">Descargar CSV</button><button id="xls">Descargar Excel</button><button class="primary" id="pdf">Imprimir o PDF</button></div></header>
     <div class="row filters">${porCC ? `<div><label for="ccNiv">Columnas</label><select id="ccNiv">${opts(nvC.map(n => [String(n.nivel), n.nombre]), ercOpc.nivelCC)}</select></div>` : ''}<div><label for="caA">Año</label><select id="caA">${anios.map(a => `<option ${a === ercOpc.anio ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
       <div><label for="ninf">Nivel</label><select id="ninf">${opts(NIVELES_INF, ercOpc.nivel)}</select></div>
       <div class="grow"><label for="iter">Tercero</label><select id="iter"><option value="">Todos los terceros</option>${ts.map(t => `<option value="${t.id}" ${t.id === ercOpc.tercero ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></div>
@@ -5197,6 +5268,7 @@ function vErComp(m, porCC = false) {
     descargar(`estado-resultados-${porCC ? 'centros-costo' : 'comparativo'}-${emp().nit}-${ercOpc.anio}.csv`, '﻿' + filas.map(r => r.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n'));
   };
   if ($('ccNiv')) $('ccNiv').onchange = () => { ercOpc.nivelCC = $('ccNiv').value; vErComp(m, true); };
+  exportarEF(titulo, porCC ? 'estado-resultados-centros-costo' : 'estado-resultados-comparativo', pintar, () => ercOpc.anio);
   ligarCC(pintar);
   pintarMeses(); alGenerar(pintar);
 }
@@ -5272,7 +5344,7 @@ function vComprasProveedor(m) {
 /* ---------- Estado de flujos de efectivo y cambios en el patrimonio ---------- */
 const nom4 = c => nomCta(c);
 function vFlujoEfectivo(m) {
-  m.innerHTML = `<header class="vhead noprint"><div><h2>Estado de flujos de efectivo</h2><p class="sub">De dónde salió y en qué se usó el efectivo del período (método indirecto).</p></div><button id="imp">Imprimir</button></header>
+  m.innerHTML = `<header class="vhead noprint"><div><h2>Estado de flujos de efectivo</h2><p class="sub">De dónde salió y en qué se usó el efectivo del período (método indirecto).</p></div>${BOTONES_EF}</header>
     ${filtroFechas('ff', true, () => pintar())}<section class="panel" id="out"></section>`;
   const html = () => {
     const f = flujoEfectivo(movs(), F.desde, F.hasta, nom4);
@@ -5292,11 +5364,11 @@ function vFlujoEfectivo(m) {
       <p class="hint">Los saldos iniciales cuentan como efectivo al inicio, y el cierre contable no se toma como flujo.</p>`;
   };
   const pintar = () => { $('out').innerHTML = html(); };
-  $('imp').onclick = () => botonImprimir('Estado de flujos de efectivo', html);
+  exportarEF('Estado de flujos de efectivo', 'flujo-efectivo', pintar);
   alGenerar(pintar);
 }
 function vPatrimonio(m) {
-  m.innerHTML = `<header class="vhead noprint"><div><h2>Estado de cambios en el patrimonio</h2><p class="sub">Cómo cambió cada cuenta del patrimonio en el período: capital, reservas y resultados.</p></div><div class="row"><button id="csv">Descargar CSV</button><button id="imp">Imprimir</button></div></header>
+  m.innerHTML = `<header class="vhead noprint"><div><h2>Estado de cambios en el patrimonio</h2><p class="sub">Cómo cambió cada cuenta del patrimonio en el período: capital, reservas y resultados.</p></div><div class="row"><button id="csv" class="ghost">Descargar CSV</button><button id="xls">Descargar Excel</button><button class="primary" id="pdf">Imprimir o PDF</button></div></header>
     ${filtroFechas('fp', true, () => pintar())}<section class="panel" id="out"></section>`;
   let r;
   const html = () => {
@@ -5308,8 +5380,8 @@ function vPatrimonio(m) {
       <p class="hint">El total final es el patrimonio del estado de situación financiera a ${fFecha(F.hasta)}. El resultado del ejercicio sin cerrar es la utilidad o pérdida que todavía no se ha llevado a la cuenta 36.</p>` : '<p class="muted">Sin movimientos en el patrimonio.</p>'}`;
   };
   const pintar = () => { $('out').innerHTML = html(); };
-  $('imp').onclick = () => botonImprimir('Estado de cambios en el patrimonio', html);
-  $('csv').onclick = () => descargar(`cambios-patrimonio-${emp().nit}-${F.desde}-${F.hasta}.csv`, csvTxt([['Cuenta', 'Concepto', 'Saldo inicial', 'Aumentos', 'Disminuciones', 'Saldo final'], ...r.filas.map(x => [x.codigo === 'sin' ? '' : x.codigo, x.nombre, nCsv(x.inicial), nCsv(x.aumentos), nCsv(x.disminuciones), nCsv(x.final)])]));
+  exportarEF('Estado de cambios en el patrimonio', 'cambios-patrimonio', pintar);
+  $('csv').onclick = () => { if (!r) pintar(); descargar(`cambios-patrimonio-${emp().nit}-${F.desde}-${F.hasta}.csv`, csvTxt([['Cuenta', 'Concepto', 'Saldo inicial', 'Aumentos', 'Disminuciones', 'Saldo final'], ...r.filas.map(x => [x.codigo === 'sin' ? '' : x.codigo, x.nombre, nCsv(x.inicial), nCsv(x.aumentos), nCsv(x.disminuciones), nCsv(x.final)])])); };
   alGenerar(pintar);
 }
 

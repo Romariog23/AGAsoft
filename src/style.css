@@ -338,7 +338,15 @@ dialog::backdrop{background:rgb(8 22 29 / .45)}
   /* Factura de una hoja: el bloque DIAN (QR, CUFE, resolución) queda pegado al pie de la página. */
   #print .rep-doc{min-height:calc(100vh - 26mm)}
   #print .rep-doc .rep-final{margin-top:auto}
+  /* Estados financieros: sin flechas de desplegar; tablas anchas en hoja horizontal y sin barra de desplazamiento. */
+  #print .inf-l>summary::before{content:none}
+  #print .inf{max-width:none}
+  #print .tbl-wrap{overflow:visible}
+  #print .ef-ancho{page:ancho}
+  #print .ef-ancho .tbl{font-size:8pt}
+  #print .ef-ancho .tbl td.r,#print .ef-ancho .tbl th.r{white-space:nowrap}
 }
+@page ancho{size:letter landscape;margin:0}
 .neg{color:var(--bad)}
 .tbl.comp small.hint{display:block;margin-top:2px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tbl.comp select{width:100%;min-width:0;max-width:100%}
