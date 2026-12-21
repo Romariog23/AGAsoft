@@ -82,3 +82,19 @@ test('conceptos del extracto y contabilización agrupada por concepto', () => {
   assert.ok(l.every(x => x.tercero_id === 'banco'));
   assert.equal(lineasContabilizar(ps.slice(0, 2), '11200501', { contra: '53059505', terceroFijo: 'banco' }).length, 4);
 });
+
+test('el saldo inicial con fecha dentro del mes no queda como consignación en tránsito', () => {
+  const ms = [
+    { cuenta: '11200501', doc_id: 'si', tipo: 'SI', origen: 'comp', ref: 'SI 1', fecha: '2026-11-01', debito: 8177732.84, credito: 0 },
+    { cuenta: '11200501', doc_id: 'ce', tipo: 'CE', origen: 'compra', ref: 'CE 1', fecha: '2026-11-05', debito: 0, credito: 11512 },
+  ];
+  const libro = movimientosLibro(ms, '11200501');
+  const c = { periodo: '2026-11', saldo_extracto: 8166220.84, extracto: [{ id: 'b1', fecha: '2026-11-05', descripcion: 'GMF', debito: 11512, credito: 0 }], cruces: [] };
+  const e = estadoConciliacion(libro, [], c);
+  assert.equal(e.saldoInicialMes, 8177732.84);
+  assert.ok(!e.libro.some(m => m.doc_id === 'si'));
+  assert.equal(e.saldoLibros, 8166220.84);
+  const auto = autoCruzar(e.pendL, e.pendB);
+  const e2 = estadoConciliacion(libro, [], { ...c, cruces: auto });
+  assert.equal(e2.diferencia, 0); assert.equal(e2.transito, 0);
+});
