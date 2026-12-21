@@ -98,3 +98,13 @@ test('el saldo inicial con fecha dentro del mes no queda como consignación en t
   const e2 = estadoConciliacion(libro, [], { ...c, cruces: auto });
   assert.equal(e2.diferencia, 0); assert.equal(e2.transito, 0);
 });
+
+test('se puede cerrar cuando los saldos finales cuadran aunque queden pendientes', async () => {
+  const { puedeCerrar, cuadranSaldos, cruceCierre } = await import('../src/conciliacion.js');
+  const e = { saldoExtracto: 100, saldoLibros: 100, diferencia: 50, pendL: [{ key: 'a|0', valor: 50 }], pendB: [{ id: 'b1', debito: 0, credito: 0 }] };
+  assert.equal(cuadranSaldos(e, 100), true);
+  assert.equal(puedeCerrar(e, 100), true);
+  assert.deepEqual(cruceCierre(e), [{ l: ['a|0'], b: ['b1'], cierre: true }]);
+  assert.equal(puedeCerrar({ ...e, saldoLibros: 90 }, 100), false);
+  assert.equal(puedeCerrar(e, ''), false);
+});

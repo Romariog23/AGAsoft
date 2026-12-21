@@ -83,6 +83,11 @@ export function autoCruzar(libro, banco, maxDias = 5) {
   for (const [, m, b] of pares) if (!usL.has(m.key) && !usB.has(b.id)) { out.push({ l: [m.key], b: [b.id], auto: true }); usL.add(m.key); usB.add(b.id); }
   return out;
 }
+// ¿Se puede cerrar? Lo normal: diferencia cero y nada pendiente del banco. También cuando el saldo final del extracto
+// es igual al saldo final de libros (pedido de Romario): lo pendiente se cierra en un grupo "cierre" y no pasa al mes siguiente.
+export const cuadranSaldos = (e, saldo) => saldo !== null && saldo !== undefined && saldo !== '' && Math.abs(r2(e.saldoExtracto) - r2(e.saldoLibros)) < 0.005;
+export const puedeCerrar = (e, saldo) => saldo !== null && saldo !== undefined && saldo !== '' && ((Math.abs(e.diferencia) < 0.005 && !e.pendB.length) || cuadranSaldos(e, saldo));
+export const cruceCierre = e => (e.pendL.length || e.pendB.length) ? [{ l: e.pendL.map(m => m.key), b: e.pendB.map(b => b.id), cierre: true }] : [];
 // ¿Los movimientos escogidos suman lo mismo en los dos lados?
 export const cuadraCruce = (ls, bs) => ls.length > 0 && bs.length > 0 && Math.abs(r2(ls.reduce((s, m) => s + m.valor, 0)) - r2(bs.reduce((s, b) => s + valorBanco(b), 0))) < 0.005;
 

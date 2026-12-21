@@ -17,7 +17,7 @@ import { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, 
 import { planInicial, completarPlan, a8, esAuxiliar, parametrosDe, RUBROS, RUBRO, PARAMETROS, nivelDe, naturaleza as naturalezaCta, rubroPorDefecto } from './puc.js';
 import { libroVentas, ventasPorCliente, ventasPorProducto, libroCompras, comprasPorProveedor, flujoEfectivo, cambiosPatrimonio, flujoCaja, enlacesPagos, CATEGORIAS_CAJA, auxiliarGeneral, hojasAuxiliarGeneral } from './reportes.js';
 import { xlsx } from './xlsx.js';
-import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar, cuentaSugerida, conceptoBanco, conceptosBanco } from './conciliacion.js';
+import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar, cuentaSugerida, conceptoBanco, conceptosBanco, puedeCerrar, cuadranSaldos, cruceCierre } from './conciliacion.js';
 import { sugerirMapa, faltanEnMapa, leerConMapa, valorMov, ACCIONES, accionesPara, accionSugerida, cruzarPorAntiguedad, erroresMov, documentoMov, docVigente } from './banco.js';
 import { leerXlsx } from './xlsxleer.js';
 import { BANCOS_CO, TIPOS_CUENTA, tipoDeCuenta, siguienteAuxiliar, datosBancos, numeroCorto, cuentasQueFaltan, OPERACIONES, lineasOperacion, erroresOperacion, resumenCuenta, baseGmf, TARIFA_GMF } from './bancos.js';
@@ -2671,7 +2671,8 @@ function pintarConciliacion() {
       </div>
     </section>
     <section class="panel stack" id="cnRes" data-pleg="conc">
-      <div class="vhead"><h3>Conciliación</h3><div class="row"><button id="cnCsv" class="ghost">Descargar CSV</button>${cerrada ? '' : `<button id="cnCerrar" class="primary" ${Math.abs(e.diferencia) < 0.005 && !e.pendB.length && c.saldo_extracto !== null && c.saldo_extracto !== '' ? '' : 'disabled'} title="Se cierra cuando la diferencia es cero y no quedan partidas del banco sin contabilizar">Cerrar conciliación</button>`}</div></div>
+      <div class="vhead"><h3>Conciliación</h3><div class="row"><button id="cnCsv" class="ghost">Descargar CSV</button>${cerrada ? '' : `<button id="cnCerrar" class="primary" ${puedeCerrar(e, c.saldo_extracto) ? '' : 'disabled'} title="Se cierra cuando la diferencia es cero y no quedan partidas del banco sin contabilizar, o cuando el saldo del extracto es igual al de libros">Cerrar conciliación</button>`}</div></div>
+      ${!cerrada && cuadranSaldos(e, c.saldo_extracto) && (e.pendL.length || e.pendB.length) ? `<p class="hint">Los saldos finales cuadran. Si cierras, las ${e.pendL.length + e.pendB.length} partidas pendientes quedan cerradas con la conciliación y no pasan al mes siguiente.</p>` : ''}
       <section class="kpis"><div class="kpi"><span>Saldo según extracto</span><b class="mono">${money(e.saldoExtracto)}</b></div><div class="kpi"><span>Saldo según libros</span><b class="mono">${money(e.saldoLibros)}</b></div>
         <div class="kpi ${Math.abs(e.diferencia) < 0.005 ? '' : 'warn'}"><span>Diferencia sin explicar</span><b class="mono">${money(e.diferencia)}</b></div><div class="kpi"><span>Por contabilizar</span><b>${e.pendB.length} partidas</b></div></section>
       <div class="conc-cols"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Según el banco</th><th class="r">Valor</th></tr></thead><tbody>
@@ -2761,7 +2762,7 @@ function pintarConciliacion() {
       const [lado, id] = [bt.dataset.des.slice(0, 1), bt.dataset.des.slice(2)];
       guardarYPintar({ cruces: e.cruces.filter(x => !(lado === 'l' ? x.l : x.b).includes(id)) });
     });
-    $('cnCerrar') && ($('cnCerrar').onclick = () => guardarYPintar({ estado: 'cerrada', cerrada_en: new Date().toISOString(), cerrada_por: S.user?.email || '' }));
+    $('cnCerrar') && ($('cnCerrar').onclick = () => guardarYPintar({ cruces: [...e.cruces, ...(Math.abs(e.diferencia) < 0.005 && !e.pendB.length ? [] : cruceCierre(e))], estado: 'cerrada', cerrada_en: new Date().toISOString(), cerrada_por: S.user?.email || '' }));
     out.querySelectorAll('[data-cfil]').forEach(x => x.onclick = () => { concOpc.concepto = x.dataset.cfil; pintarConciliacion(); });
     const totSel = () => { if (!$('cnContab')) return; const ch = [...out.querySelectorAll('[data-cb]:checked')], t = r2(ch.reduce((s, x) => s + num(x.dataset.v), 0));
       $('cnContab').textContent = ch.length ? `Contabilizar ${ch.length} ${ch.length === 1 ? "partida" : "partidas"} · ${money(Math.abs(t))}` : 'Contabilizar'; $('cnContab').disabled = !ch.length; };
