@@ -5,7 +5,7 @@
 //   en libros y no en el banco (consignaciones en tránsito, cheques no cobrados) y en el banco y no en libros (por contabilizar).
 // Convención del extracto: débito = sale plata de la cuenta (cargo del banco), crédito = entra plata (abono del banco).
 // En libros es al revés: el débito a la cuenta de bancos es plata que entra.
-import { parseFecha, parseValor } from './importar.js';
+import { fechaExtracto, fechaReferencia, parseValor } from './importar.js';
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -34,23 +34,25 @@ export const saldoHasta = (libro, fecha) => r2(libro.filter(m => m.fecha <= fech
 const COLS = {
   fecha: ['fecha', 'fechamovimiento', 'fechatransaccion', 'fechaoperacion', 'date', 'dia'],
   descripcion: ['descripcion', 'concepto', 'detalle', 'transaccion', 'movimiento', 'description', 'descripciondelmovimiento'],
-  referencia: ['referencia', 'ref', 'documento', 'numerodocumento', 'comprobante', 'referencia1', 'oficina'],
+  referencia: ['referencia', 'ref', 'documento', 'numerodocumento', 'comprobante', 'referencia1', 'oficina', 'dcto', 'doc', 'nrodcto'],
   debito: ['debito', 'debitos', 'retiro', 'retiros', 'cargo', 'cargos', 'egreso', 'egresos', 'salida', 'salidas', 'valordebito'],
   credito: ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'consignacion', 'consignaciones', 'ingreso', 'ingresos', 'entrada', 'entradas', 'valorcredito'],
   valor: ['valor', 'monto', 'importe', 'valortransaccion', 'amount'],
   saldo: ['saldo', 'saldofinal', 'saldodisponible', 'saldototal'],
 };
 // Lee las filas del archivo del banco. Devuelve { lineas, faltan, errores }.
-export function leerExtracto(rows) {
+// ref: fecha para completar el año de las fechas sin año (por defecto la más reciente del encabezado del archivo, o hoy).
+export function leerExtracto(rows, ref) {
   const hi = rows.findIndex(r => r.some(h => COLS.fecha.includes(norm(h))) && r.some(h => [...COLS.debito, ...COLS.credito, ...COLS.valor].includes(norm(h))));
   if (hi < 0) return { lineas: [], errores: [], faltan: ['Fecha', 'Débito y Crédito (o Valor)'] };
+  ref = ref || fechaReferencia(rows, hi) || new Date().toISOString().slice(0, 10);
   const head = rows[hi].map(norm), col = {};
   for (const [k, al] of Object.entries(COLS)) { const i = head.findIndex(h => al.includes(h)); if (i >= 0) col[k] = i; }
   const lineas = [], errores = [];
   rows.slice(hi + 1).forEach((r, j) => {
     const v = k => col[k] === undefined ? '' : String(r[col[k]] ?? '').trim();
     if (!r.some(x => String(x ?? '').trim())) return;
-    const fecha = parseFecha(v('fecha'));
+    const fecha = fechaExtracto(v('fecha'), ref);
     let deb = Math.abs(parseValor(v('debito'))), cre = Math.abs(parseValor(v('credito')));
     if (col.valor !== undefined && !deb && !cre) { const x = parseValor(v('valor')); if (x < 0) deb = -x; else cre = x; }
     if (!fecha) { if (deb || cre) errores.push(`Fila ${hi + j + 2}: la fecha "${v('fecha')}" no se entiende.`); return; }

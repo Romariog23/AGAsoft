@@ -3,7 +3,7 @@
 // Cada movimiento se guarda en movimientos_banco (supabase/051_movimientos_banco.sql), aparte de la conciliación bancaria,
 // con la marca del documento que lo contabilizó (doc) y lo escogido (reg).
 // Convención: debito = sale plata de la cuenta, credito = entra.
-import { parseFecha, parseValor } from './importar.js';
+import { fechaExtracto, fechaReferencia, parseValor } from './importar.js';
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -12,7 +12,7 @@ const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 const ALIAS = {
   fecha: ['fecha', 'fechamovimiento', 'fechatransaccion', 'fechaoperacion', 'fechacontable', 'date', 'dia'],
   descripcion: ['descripcion', 'concepto', 'detalle', 'transaccion', 'movimiento', 'description', 'descripciondelmovimiento', 'detalledelmovimiento'],
-  referencia: ['referencia', 'ref', 'documento', 'numerodocumento', 'comprobante', 'referencia1', 'nrodocumento', 'numero'],
+  referencia: ['referencia', 'ref', 'documento', 'numerodocumento', 'comprobante', 'referencia1', 'nrodocumento', 'numero', 'dcto', 'doc', 'nrodcto'],
   salida: ['debito', 'debitos', 'retiro', 'retiros', 'cargo', 'cargos', 'egreso', 'egresos', 'salida', 'salidas', 'valordebito', 'pagos'],
   entrada: ['credito', 'creditos', 'abono', 'abonos', 'deposito', 'depositos', 'consignacion', 'consignaciones', 'ingreso', 'ingresos', 'entrada', 'entradas', 'valorcredito'],
   valor: ['valor', 'monto', 'importe', 'valortransaccion', 'valormovimiento', 'amount', 'neto'],
@@ -40,7 +40,8 @@ export function faltanEnMapa(m) {
   return f;
 }
 // Lee los movimientos con el mapa de columnas. Devuelve { lineas: [{fecha, descripcion, referencia, debito, credito}], errores }.
-export function leerConMapa(rows, m) {
+// ref: fecha para completar el año de las fechas que vienen sin él (por defecto, la más reciente del encabezado del archivo, o hoy).
+export function leerConMapa(rows, m, ref = fechaReferencia(rows, m.fila) || new Date().toISOString().slice(0, 10)) {
   const lineas = [], errores = [];
   rows.slice(m.fila + 1).forEach((r, j) => {
     const v = k => (m[k] >= 0 ? String(r?.[m[k]] ?? '').trim() : '');
@@ -54,7 +55,7 @@ export function leerConMapa(rows, m) {
       const x = parseValor(v('valor')) * (m.invertir ? -1 : 1);
       if (x < 0) sale = -x; else entra = x;
     }
-    const fecha = parseFecha(v('fecha'));
+    const fecha = fechaExtracto(v('fecha'), ref);
     if (!fecha) { if (sale || entra) errores.push(`Fila ${m.fila + j + 2}: la fecha "${v('fecha')}" no se entiende.`); return; }
     if (!sale && !entra) return;
     // Una fila con entrada y salida a la vez se deja como dos movimientos.

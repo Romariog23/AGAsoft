@@ -68,3 +68,4 @@ export function xlsx(hojas) {
     ...hs.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, hoja(h)]),
   ]);
 }
+export { zip };
