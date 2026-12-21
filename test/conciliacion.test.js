@@ -65,3 +65,20 @@ test('lo pendiente del extracto de un mes pasa al siguiente', () => {
   const e = estadoConciliacion(libro, [oct], { id: 'a', periodo: '2026-11', saldo_extracto: 0, extracto: [], cruces: [] });
   assert.equal(e.banco.length, 1); assert.equal(e.banco[0].anterior, '2026-10');
 });
+
+import { conceptoBanco, conceptosBanco } from '../src/conciliacion.js';
+test('conceptos del extracto y contabilización agrupada por concepto', () => {
+  const ps = [
+    { id: 'a', descripcion: 'IMPTO GOBIERNO 4X1000', debito: 11512, credito: 0 },
+    { id: 'b', descripcion: 'IMPTO GOBIERNO 4X1000', debito: 1460, credito: 0 },
+    { id: 'c', descripcion: 'ABONO INTERESES AHORROS', debito: 0, credito: 44.8 },
+  ];
+  assert.equal(conceptoBanco(ps[0]), 'IMPTO GOBIERNO');
+  assert.deepEqual(conceptosBanco(ps).map(x => [x.concepto, x.n, x.valor]), [['IMPTO GOBIERNO', 2, -12972], ['ABONO INTERESES AHORROS', 1, 44.8]]);
+  const l = lineasContabilizar(ps.slice(0, 2), '11200501', { contra: '53059505', terceroFijo: 'banco', agrupar: true });
+  assert.equal(l.length, 3);
+  assert.deepEqual(l.slice(0, 2).map(x => [x.cuenta, x.credito, x.conc]), [['11200501', 11512, 'a'], ['11200501', 1460, 'b']]);
+  assert.deepEqual([l[2].cuenta, l[2].debito, l[2].tercero_id], ['53059505', 12972, 'banco']);
+  assert.ok(l.every(x => x.tercero_id === 'banco'));
+  assert.equal(lineasContabilizar(ps.slice(0, 2), '11200501', { contra: '53059505', terceroFijo: 'banco' }).length, 4);
+});

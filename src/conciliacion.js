@@ -126,13 +126,27 @@ export function cuentaSugerida(b, cuentas) {
   return '';
 }
 // Líneas del comprobante para contabilizar partidas del banco: por cada una, la cuenta de bancos (marcada con la línea del extracto) y su contrapartida.
-export function lineasContabilizar(partidas, cuenta, { cuentas = [], tercero = '', terceroDe = () => '' } = {}) {
-  const out = [];
+// Concepto de una partida: la descripción sin números (así "IMPTO GOBIERNO 4X1000" del día 5 y del día 11 son el mismo concepto).
+export const conceptoBanco = b => String(b.descripcion || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\S*\d\S*/g, ' ').replace(/[^A-Z ]+/g, ' ').replace(/\s+/g, ' ').trim() || 'SIN DESCRIPCION';
+// Conceptos de unas partidas con cuántas son y su valor neto (+ entra), de más a menos partidas.
+export function conceptosBanco(partidas) {
+  const m = new Map();
+  for (const b of partidas) { const k = conceptoBanco(b), x = m.get(k) || { concepto: k, n: 0, valor: 0 }; x.n++; x.valor = r2(x.valor + valorBanco(b)); m.set(k, x); }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.concepto.localeCompare(b.concepto));
+}
+// Líneas del comprobante para contabilizar partidas del banco. La cuenta de bancos va siempre una línea por partida
+// (marcada con conc para que la conciliación la cruce sola). La contrapartida es la cuenta escogida (contra) o la sugerida;
+// con agrupar, una sola línea por concepto y cuenta con el valor neto. El tercero escogido manda sobre el que trae el NIT.
+export function lineasContabilizar(partidas, cuenta, { cuentas = [], tercero = '', terceroDe = () => '', contra = '', terceroFijo = '', agrupar = false } = {}) {
+  const out = [], grupos = new Map();
   for (const b of partidas) {
     const v = valorBanco(b), det = [b.descripcion, b.referencia].filter(Boolean).join(' · ') || 'Partida del extracto';
-    const t = terceroDe(b) || tercero;
+    const t = terceroFijo || terceroDe(b) || tercero, ct = contra || cuentaSugerida(b, cuentas);
     out.push({ cuenta, tercero_id: t, detalle: det, debito: v > 0 ? v : '', credito: v < 0 ? -v : '', conc: b.id });
-    out.push({ cuenta: cuentaSugerida(b, cuentas), tercero_id: t, detalle: det, debito: v < 0 ? -v : '', credito: v > 0 ? v : '' });
+    if (!agrupar) { out.push({ cuenta: ct, tercero_id: t, detalle: det, debito: v < 0 ? -v : '', credito: v > 0 ? v : '' }); continue; }
+    const k = `${conceptoBanco(b)}|${ct}|${t}`, g = grupos.get(k) || { cuenta: ct, tercero_id: t, concepto: conceptoBanco(b), n: 0, v: 0 };
+    g.n++; g.v = r2(g.v + v); grupos.set(k, g);
   }
+  for (const g of grupos.values()) if (g.v) out.push({ cuenta: g.cuenta, tercero_id: g.tercero_id, detalle: `${g.concepto} (${g.n} ${g.n === 1 ? 'partida' : 'partidas'})`, debito: g.v < 0 ? -g.v : '', credito: g.v > 0 ? g.v : '' });
   return out;
 }

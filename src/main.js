@@ -17,7 +17,7 @@ import { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, 
 import { planInicial, completarPlan, a8, esAuxiliar, parametrosDe, RUBROS, RUBRO, PARAMETROS, nivelDe, naturaleza as naturalezaCta, rubroPorDefecto } from './puc.js';
 import { libroVentas, ventasPorCliente, ventasPorProducto, libroCompras, comprasPorProveedor, flujoEfectivo, cambiosPatrimonio, flujoCaja, enlacesPagos, CATEGORIAS_CAJA, auxiliarGeneral, hojasAuxiliarGeneral } from './reportes.js';
 import { xlsx } from './xlsx.js';
-import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar, cuentaSugerida } from './conciliacion.js';
+import { esCuentaBanco, inicioMes, mesAnterior, movimientosLibro, leerExtracto, valorBanco, autoCruzar, cuadraCruce, estadoConciliacion, lineasContabilizar, cuentaSugerida, conceptoBanco, conceptosBanco } from './conciliacion.js';
 import { sugerirMapa, faltanEnMapa, leerConMapa, valorMov, ACCIONES, accionesPara, accionSugerida, cruzarPorAntiguedad, erroresMov, documentoMov, docVigente } from './banco.js';
 import { leerXlsx } from './xlsxleer.js';
 import { BANCOS_CO, TIPOS_CUENTA, tipoDeCuenta, siguienteAuxiliar, datosBancos, numeroCorto, cuentasQueFaltan, OPERACIONES, lineasOperacion, erroresOperacion, resumenCuenta, baseGmf, TARIFA_GMF } from './bancos.js';
@@ -2586,7 +2586,7 @@ function vCostoVentas(m) {
   });
 }
 /* ---------- Conciliación bancaria ---------- */
-const concOpc = { cuenta: '', periodo: '', sel: { l: [], b: [] }, m: null };
+const concOpc = { cuenta: '', periodo: '', sel: { l: [], b: [] }, m: null, concepto: '' };
 const uidConc = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36));
 const concs = () => S.d.conciliaciones || [];
 const faltaSqlConc = e => /conciliaciones/.test(e.message) && /exist|schema|relation|find/i.test(e.message) ? new Error('Falta correr en Supabase el archivo supabase/046_conciliaciones.sql para guardar conciliaciones.') : e;
@@ -2640,6 +2640,10 @@ function pintarConciliacion() {
   const chk = (lado, id, enCruce) => cerrada ? (enCruce ? '✓' : '') : enCruce ? `<button type="button" class="ghost sm" data-des="${lado}:${esc(id)}" title="Deshacer este cruce">✓</button>` : `<input type="checkbox" data-s${lado}="${esc(id)}" ${sel[lado].includes(id) ? 'checked' : ''} aria-label="Escoger">`;
   const sumSel = r2(e.libro.filter(x => sel.l.includes(x.key)).reduce((s, x) => s + x.valor, 0)), sumSelB = r2(e.banco.filter(b => sel.b.includes(b.id)).reduce((s, b) => s + valorBanco(b), 0));
   const dm = f => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+  // Filtro por concepto de las partidas que están solo en el banco (para contabilizar juntas, p. ej. todo el 4x1000 del mes).
+  const conceptos = conceptosBanco(e.pendB).filter(x => x.n > 1); // los de una sola partida no se agrupan
+  if (concOpc.concepto && !conceptos.some(x => x.concepto === concOpc.concepto)) concOpc.concepto = '';
+  const concFil = concOpc.concepto || '', pendB = concFil ? e.pendB.filter(b => conceptoBanco(b) === concFil) : e.pendB;
   out.innerHTML = `
     <section class="panel stack">
       <div class="vhead"><h3>Extracto de ${mesTxt(p)}${cerrada ? ' <span class="tag ok">Cerrada</span>' : ''}</h3>
@@ -2677,10 +2681,15 @@ function pintarConciliacion() {
           <tr><td>(+) Notas crédito del banco sin contabilizar</td><td class="r mono">${money(e.ncBanco)}</td></tr>
           <tr><td>(−) Notas débito del banco sin contabilizar</td><td class="r mono">${money(-e.ndBanco)}</td></tr>
           <tr class="strong"><td>Saldo conciliado</td><td class="r mono">${money(e.segunLibros)}</td></tr></tbody></table></div></div>
-      ${e.pendL.length || e.pendB.length ? `<h4>Partidas con diferencias</h4><div class="tbl-wrap"><table class="tbl"><thead><tr>${cerrada ? '' : '<th></th>'}<th>Partida</th><th>Fecha</th><th>Tipo</th><th class="r">Valor</th><th>Qué hacer</th></tr></thead><tbody>
-        ${e.pendL.map(x => `<tr>${cerrada ? '' : '<td></td>'}<td>${linkDoc(x)} ${esc(x.tercero_id ? terc(x.tercero_id)?.nombre || '' : '')}</td><td class="nowrap">${fCor(x.fecha)}</td><td><span class="tag warn">Solo en libros</span></td><td class="r mono">${money(x.valor)}</td><td>${x.valor > 0 ? 'Consignación en tránsito' : 'Cheque o pago no cobrado'}: pasa al mes siguiente</td></tr>`).join('')}
-        ${e.pendB.map(b => `<tr>${cerrada ? '' : `<td><input type="checkbox" data-cb="${esc(b.id)}" checked aria-label="Contabilizar"></td>`}<td>${esc(b.descripcion || 'Partida del extracto')} <span class="muted">${esc(b.referencia || '')}</span></td><td class="nowrap">${fCor(b.fecha)}</td><td><span class="tag bad">Solo en el banco</span></td><td class="r mono">${money(valorBanco(b))}</td><td>Contabilizar</td></tr>`).join('')}
-        </tbody></table></div>${!cerrada && e.pendB.length ? '<div class="row end"><button id="cnContab" class="primary">Enviar a contabilizar</button></div>' : ''}` : '<p class="muted">Todo está cruzado.</p>'}
+      ${e.pendL.length || e.pendB.length ? `<h4>Partidas con diferencias</h4>
+        ${!cerrada && conceptos.length > 1 ? `<div class="cn-conceptos" role="group" aria-label="Filtrar por concepto"><button type="button" class="chip ${concFil ? '' : 'on'}" data-cfil="">Todas <b>${e.pendL.length + e.pendB.length}</b></button>${conceptos.map(x => `<button type="button" class="chip ${concFil === x.concepto ? 'on' : ''}" data-cfil="${esc(x.concepto)}" title="${x.n} partidas · ${esc(money(x.valor))}">${esc(x.concepto)} <b>${x.n}</b></button>`).join('')}</div>` : ''}
+        <div class="tbl-wrap"><table class="tbl"><thead><tr>${cerrada ? '' : `<th>${pendB.length ? '<input type="checkbox" id="cnCbAll" checked aria-label="Marcar todas">' : ''}</th>`}<th>Partida</th><th>Fecha</th><th>Tipo</th><th class="r">Valor</th><th>Qué hacer</th></tr></thead><tbody>
+        ${(concFil ? [] : e.pendL).map(x => `<tr>${cerrada ? '' : '<td></td>'}<td>${linkDoc(x)} ${esc(x.tercero_id ? terc(x.tercero_id)?.nombre || '' : '')}</td><td class="nowrap">${fCor(x.fecha)}</td><td><span class="tag warn">Solo en libros</span></td><td class="r mono">${money(x.valor)}</td><td>${x.valor > 0 ? 'Consignación en tránsito' : 'Cheque o pago no cobrado'}: pasa al mes siguiente</td></tr>`).join('')}
+        ${pendB.map(b => `<tr>${cerrada ? '' : `<td><input type="checkbox" data-cb="${esc(b.id)}" data-v="${valorBanco(b)}" checked aria-label="Contabilizar"></td>`}<td>${esc(b.descripcion || 'Partida del extracto')} <span class="muted">${esc(b.referencia || '')}</span></td><td class="nowrap">${fCor(b.fecha)}</td><td><span class="tag bad">Solo en el banco</span></td><td class="r mono">${money(valorBanco(b))}</td><td>Contabilizar</td></tr>`).join('')}
+        </tbody></table></div>${!cerrada && pendB.length ? `<div class="cn-grupo"><div class="grow"><label for="cnCtra">Cuenta contrapartida</label><input id="cnCtra" list="ctasCN" class="mono" autocomplete="off" placeholder="Vacía = la sugerida para cada partida"><datalist id="ctasCN">${optsLista(cuentasAux().filter(x => !esCuentaBanco(x.codigo)))}</datalist></div>
+          <div class="grow"><label for="cnTer">Tercero</label><select id="cnTer"><option value="">El del NIT de la descripción o el usual</option>${optsTerceros('').replace('<option value="">—</option>', '')}</select></div>
+          <label class="bm-todos"><input type="checkbox" id="cnAgr" checked> Una sola línea por concepto</label>
+          <button id="cnContab" class="primary">Contabilizar</button></div>` : ''}` : '<p class="muted">Todo está cruzado.</p>'}
     </section>`;
   const guardarYPintar = async cambios => { try { await guardarConc({ ...c, ...cambios }); concOpc.sel = { l: [], b: [] }; vConciliacion(concOpc.m); } catch (er) { fail(er); } };
   if (cerrada) {
@@ -2738,16 +2747,25 @@ function pintarConciliacion() {
       guardarYPintar({ cruces: e.cruces.filter(x => !(lado === 'l' ? x.l : x.b).includes(id)) });
     });
     $('cnCerrar') && ($('cnCerrar').onclick = () => guardarYPintar({ estado: 'cerrada', cerrada_en: new Date().toISOString(), cerrada_por: S.user?.email || '' }));
+    out.querySelectorAll('[data-cfil]').forEach(x => x.onclick = () => { concOpc.concepto = x.dataset.cfil; pintarConciliacion(); });
+    const totSel = () => { if (!$('cnContab')) return; const ch = [...out.querySelectorAll('[data-cb]:checked')], t = r2(ch.reduce((s, x) => s + num(x.dataset.v), 0));
+      $('cnContab').textContent = ch.length ? `Contabilizar ${ch.length} ${ch.length === 1 ? "partida" : "partidas"} · ${money(Math.abs(t))}` : 'Contabilizar'; $('cnContab').disabled = !ch.length; };
+    if ($('cnCbAll')) $('cnCbAll').onchange = () => { out.querySelectorAll('[data-cb]').forEach(x => { x.checked = $('cnCbAll').checked; }); totSel(); };
+    out.querySelectorAll('[data-cb]').forEach(x => x.onchange = totSel);
+    totSel();
     if ($('cnContab')) $('cnContab').onclick = () => {
       const ids = [...out.querySelectorAll('[data-cb]:checked')].map(x => x.dataset.cb), partidas = e.pendB.filter(b => ids.includes(b.id));
+      const contra = String($('cnCtra').value || '').trim().split(' ')[0];
+      if (contra && !(esAuxiliar(contra) && idxCuentas()[contra])) return fail(new Error(`La cuenta ${contra} no es una auxiliar de 8 dígitos del plan de cuentas.`));
       if (!partidas.length) return fail(new Error('Marca las partidas que vas a contabilizar.'));
       // Tercero: el que trae el NIT en la descripción, o el que más se usa en las notas sobre esta cuenta (normalmente el banco).
       const cuenta_ = {}; libroTodo.filter(x => x.origen === 'comp' && x.tercero_id).forEach(x => { cuenta_[x.tercero_id] = (cuenta_[x.tercero_id] || 0) + 1; });
       const usual = Object.entries(cuenta_).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
       const porNit = b => { const n = `${b.descripcion} ${b.referencia}`.match(/\b(\d{6,10})\b/g) || []; return S.d.terceros.find(t => n.includes(String(t.numero)))?.id || ''; };
       const fecha = partidas.reduce((f, b) => b.fecha > f ? b.fecha : f, partidas[0].fecha);
-      S.compBorrador = { tipo: 'CC', fecha: fecha < inicioMes(p) ? finMes(p) : fecha, descripcion: `Conciliación bancaria ${mesTxt(p).toLowerCase()} · ${cuenta}`, volver: '#/conciliacion',
-        lineas: lineasContabilizar(partidas, cuenta, { cuentas: S.d.cuentas, tercero: usual, terceroDe: porNit }) };
+      const conc1 = new Set(partidas.map(conceptoBanco)).size === 1 ? conceptoBanco(partidas[0]) : '';
+      S.compBorrador = { tipo: 'CC', fecha: fecha < inicioMes(p) ? finMes(p) : fecha, descripcion: `Conciliación bancaria ${mesTxt(p).toLowerCase()} · ${cuenta}${conc1 ? ' · ' + conc1 : ''}`, volver: '#/conciliacion',
+        lineas: lineasContabilizar(partidas, cuenta, { cuentas: S.d.cuentas, tercero: usual, terceroDe: porNit, contra, terceroFijo: $('cnTer').value, agrupar: $('cnAgr').checked }) };
       location.hash = '#/compnuevo?tipo=CC';
     };
   }
