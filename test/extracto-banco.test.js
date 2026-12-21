@@ -43,3 +43,21 @@ test('Excel con prefijo en las etiquetas (<x:row>, <x:c>, <x:v>) y celdas sin re
   assert.deepEqual(rows[7].slice(0, 5), ['FECHA', 'DESCRIPCIÓN', 'SUCURSAL', 'DCTO.', 'VALOR']);
   assert.equal(leerConMapa(rows, sugerirMapa(rows)).lineas.length, 3);
 });
+
+test('CSV del banco sin títulos (Bancolombia): fecha DDMMAAAA y valor con signo', async () => {
+  const { conTitulos } = await import('../src/importar.js');
+  const { leerExtracto } = await import('../src/conciliacion.js');
+  const rows = [
+    ['00000000000', '487', '7', '11122026', '', '1500000.00', '1111', 'PAGO INTERBANC CLIENTE EJEMPLO SAS', '0'],
+    ['00000000000', '487', '7', '10122026', '', '-52276.00', '2222', 'PAGO SEGURO', '0'],
+    ['00000000000', '487', '7', '10122026', '', '-209.10', '3333', 'IMPTO GOBIERNO 4X1000', '0'],
+  ];
+  const r = leerExtracto(conTitulos(rows));
+  assert.deepEqual(r.faltan, []);
+  assert.equal(r.lineas.length, 3);
+  assert.deepEqual(r.lineas[0], { fecha: '2026-12-11', descripcion: 'PAGO INTERBANC CLIENTE EJEMPLO SAS', referencia: '', debito: 0, credito: 1500000 });
+  assert.equal(r.lineas[2].debito, 209.1);
+  // Un archivo con títulos no se toca.
+  const con = [['Fecha', 'Valor'], ['01/12/2026', '10']];
+  assert.equal(conTitulos(con), con);
+});

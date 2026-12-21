@@ -13,7 +13,7 @@ import { AREAS, CONTRATOS, RIESGOS, PERIODOS, CONCEPTOS as CONCEPTOS_NOM, CONCEP
 import { jsonNominaE, jsonNotaNE, totalesNE, erroresNE, avisosNE, lineasDelMes, prestacionesPagadas, fechasPago, referenciaNE } from './nominae.js';
 import { TIPOS_RET, conceptosRet, tarifasIva, tarifaAplicada, fotoRet, naturalezaRet } from './impuestos.js';
 import { COLORES, MODOS, leerTema, guardarLocal, aplicarTema, normalizar } from './tema.js';
-import { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, prepararSaldos, parseValor } from './importar.js';
+import { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, prepararSaldos, parseValor, conTitulos } from './importar.js';
 import { planInicial, completarPlan, a8, esAuxiliar, parametrosDe, RUBROS, RUBRO, PARAMETROS, nivelDe, naturaleza as naturalezaCta, rubroPorDefecto } from './puc.js';
 import { libroVentas, ventasPorCliente, ventasPorProducto, libroCompras, comprasPorProveedor, flujoEfectivo, cambiosPatrimonio, flujoCaja, enlacesPagos, CATEGORIAS_CAJA, auxiliarGeneral, hojasAuxiliarGeneral } from './reportes.js';
 import { xlsx } from './xlsx.js';
@@ -2719,7 +2719,7 @@ function pintarConciliacion() {
         let rows;
         if (/\.xlsx$/i.test(f.name)) rows = await leerXlsx(await f.arrayBuffer());
         else { let txt = await f.text(); if (txt.includes(String.fromCharCode(0xfffd))) txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer()); rows = parseCSV(txt); }
-        const r = leerExtracto(rows);
+        const r = leerExtracto(conTitulos(rows));
         if (r.faltan.length) throw new Error(`No encontré las columnas ${r.faltan.join(' y ')} en el archivo.`);
         const ini = inicioMes(p), fin = finMes(p), fuera = r.lineas.filter(x => x.fecha < ini || x.fecha > fin);
         const ls = r.lineas.filter(x => x.fecha >= ini && x.fecha <= fin);
@@ -3010,6 +3010,7 @@ function vMovBanco(m) {
       if (/\.xlsx$/i.test(f.name)) rows = await leerXlsx(await f.arrayBuffer());
       else { let txt = await f.text(); if (txt.includes(String.fromCharCode(0xfffd))) txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer()); rows = parseCSV(txt); }
       if (!rows.length) throw new Error('El archivo está vacío.');
+      rows = conTitulos(rows); // CSV del banco sin fila de títulos
       const g = mapaGuardado(bmOpc.cuenta), sug = sugerirMapa(rows);
       // El mapa de la última vez sirve si la fila de títulos es la misma; si no, el sugerido.
       bmOpc.rows = rows; bmOpc.archivo = f.name;

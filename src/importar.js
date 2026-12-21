@@ -115,12 +115,38 @@ function parseFecha(v) {
 // (la más reciente que traiga el encabezado del archivo, p. ej. "Hasta 2026/11/30"). Si así queda más de un mes
 // después de la referencia, es del año anterior (extracto que cruza de diciembre a enero).
 function fechaExtracto(v, ref) {
-  const f = parseFecha(v); if (f) return f;
+  const f = parseFecha(v) || fecha8(v); if (f) return f;
   const m = String(v ?? '').trim().match(/^(\d{1,2})[-/.](\d{1,2})$/);
   if (!m || !ref) return '';
   const y = Number(ref.slice(0, 4)), g = fechaOk(y, m[2], m[1]);
   if (!g) return '';
   return (new Date(g) - new Date(ref)) / 864e5 > 31 ? fechaOk(y - 1, m[2], m[1]) : g;
+}
+// Fechas de 8 dígitos sin separadores: DDMMAAAA (Bancolombia CSV: 11122026) o AAAAMMDD (20261211).
+function fecha8(v) {
+  const s = String(v ?? '').trim(); if (!/^\d{8}$/.test(s)) return '';
+  return fechaOk(s.slice(4), s.slice(2, 4), s.slice(0, 2)) || fechaOk(s.slice(0, 4), s.slice(4, 6), s.slice(6));
+}
+// Archivos del banco que vienen SIN fila de títulos (p. ej. el CSV de Bancolombia: cuenta, oficina, …, fecha 11122026,
+// valor con signo -52276.00, código, descripción). Si la primera fila ya es de datos (trae una fecha completa y un valor),
+// se reconocen las columnas por su contenido y se agrega una fila de títulos Fecha / Valor / Descripción.
+function conTitulos(rows) {
+  const datos = rows.filter(r => (r || []).some(c => String(c ?? '').trim())).slice(0, 50);
+  if (!datos.length) return rows;
+  const esFecha = c => !!(parseFecha(c) || fecha8(c));
+  const esValor = c => /^-?\$?\s?\d+([.,]\d{1,2})$/.test(String(c ?? '').trim());
+  if (!datos[0].some(esFecha) || !datos[0].some(esValor)) return rows; // tiene títulos (u otro formato): no se toca
+  const n = Math.max(...datos.map(r => r.length)), cuota = k => datos.filter(r => k(r)).length / datos.length;
+  const cols = [...Array(n).keys()];
+  const fecha = cols.find(i => cuota(r => esFecha(r[i])) >= 0.8);
+  if (fecha === undefined) return rows;
+  const valores = cols.filter(i => i !== fecha && cuota(r => esValor(r[i])) >= 0.8);
+  if (!valores.length) return rows;
+  const valor = valores.find(i => datos.some(r => String(r[i]).trim().startsWith('-'))) ?? valores[0];
+  const letras = i => datos.filter(r => /[a-zA-ZÁÉÍÓÚÑáéíóúñ]{3}/.test(String(r[i] ?? ''))).length;
+  const desc = cols.filter(i => i !== fecha && i !== valor).sort((a, b) => letras(b) - letras(a))[0];
+  const head = cols.map(i => i === fecha ? 'Fecha' : i === valor ? 'Valor' : i === desc && letras(desc) ? 'Descripción' : '');
+  return [head, ...rows];
 }
 // Fecha más reciente que aparece en las primeras filas (encabezado del extracto: Desde / Hasta).
 function fechaReferencia(rows, hasta = rows.length) {
@@ -299,4 +325,4 @@ function prepararSaldos(filas, ctx) {
 }
 
 export { prepararSaldos };
-export { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, parseValor, parseFecha, fechaExtracto, fechaReferencia, leerId };
+export { PLANTILLAS, csvPlantilla, leerFilas, prepararTerceros, prepararVentas, prepararCompras, parseValor, parseFecha, fechaExtracto, fechaReferencia, conTitulos, leerId };
