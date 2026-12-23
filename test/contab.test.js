@@ -261,3 +261,15 @@ test('excedente de nota crédito y recibo sobre el saldo de cartera', async () =
   const r = asiento(rc2, { ...S, aplicaciones: [{ recibo_id: 'r3', factura_id: 'f1', valor: 500000 }], docs: S.documentos }); assert.ok(cuadra(r));
   assert.equal(r.find(m => m.cuenta === '42509501').credito, 50000);
 });
+test('nota crédito: IVA a la cuenta de notas crédito de la tarifa (o la de ventas si no tiene)', () => {
+  const ncI = [{ id: 'i9', documento_id: 'n9', cantidad: 1, precio: 100000, iva_pct: 19 }];
+  const n9 = { id: 'n9', tipo: 'NC', estado: 'emitido', prefijo: 'NC', numero: 9, fecha: '2026-11-06', tercero_id: 't1', ref_id: 'f1', concepto: '1', ...totales(ncI, {}) };
+  const tarifas = [{ id: 'iva-19', nombre: 'IVA 19 %', tarifa: 19, cuenta_venta: '24080101', cuenta_compra: '', cuenta_nc: '24080102' }];
+  const a = asiento(n9, { ...S, items: ncI, docs: S.documentos, tarifas }); assert.ok(cuadra(a));
+  assert.equal(a.find(m => m.cuenta === '24080102').debito, 19000);
+  assert.ok(!a.some(m => m.cuenta === '24080101'));
+  const f = asiento(fv, { ...S, docs: S.documentos, tarifas });
+  assert.equal(f.find(m => m.cuenta === '24080101').credito, 190000);
+  const sin = asiento(n9, { ...S, items: ncI, docs: S.documentos, tarifas: [{ ...tarifas[0], cuenta_nc: '' }] });
+  assert.equal(sin.find(m => m.cuenta === '24080101').debito, 19000);
+});

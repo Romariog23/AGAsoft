@@ -73,7 +73,7 @@ function asiento(d, ctx) {
     distPor[k] = dl;
     porCuenta[k] = r2((porCuenta[k] || 0) + l.base);
     // El IVA va a la cuenta de su tarifa (si la tarifa tiene cuenta propia) o a la de los parámetros.
-    const ci = cuentaIva(tarifas, it.iva_pct, 'venta', P);
+    const ci = cuentaIva(tarifas, it.iva_pct, d.tipo === 'NC' ? 'nc' : 'venta', P);
     ivaPor[ci] = r2((ivaPor[ci] || 0) + l.iva);
   }
   const signo = d.tipo === 'NC' ? -1 : 1; // NC invierte débitos y créditos

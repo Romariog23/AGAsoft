@@ -59,13 +59,13 @@ function asientoCompra(c, param, tarifas, ctx = {}) {
     return out;
   }
   // Nota de ajuste: el mismo asiento de un documento soporte, al revés (disminuye el gasto o el inventario y lo que se debe).
-  if (c.tipo === 'NA') return asientoCompra({ ...c, tipo: 'DS' }, param, tarifas, ctx).map(m => ({ ...m, tipo: 'NA', ref, detalle: m.detalle.replace(TIPOS_COMPRA.DS.nombre, nom), debito: m.credito, credito: m.debito }));
+  if (c.tipo === 'NA') return asientoCompra({ ...c, tipo: 'DS', _devolucion: true }, param, tarifas, ctx).map(m => ({ ...m, tipo: 'NA', ref, detalle: m.detalle.replace(TIPOS_COMPRA.DS.nombre, nom), debito: m.credito, credito: m.debito }));
   const t = totalesCompra(c.lineas, c);
   const det = `${nom} ${c.num_proveedor || c.numero}`;
   for (const l of c.lineas || []) mov(l.cuenta, num(l.base), 0, l.descripcion || det, distLineaCompra(l, c, prods));
   // IVA de cada línea a la cuenta de su tarifa (o la de los parámetros).
   const ivaPor = {};
-  for (const l of c.lineas || []) { const ci = cuentaIva(tarifas, l.iva_pct, 'compra', P); ivaPor[ci] = r2((ivaPor[ci] || 0) + r2(r2(num(l.base)) * num(l.iva_pct) / 100)); }
+  for (const l of c.lineas || []) { const ci = cuentaIva(tarifas, l.iva_pct, c._devolucion ? 'dev_compra' : 'compra', P); ivaPor[ci] = r2((ivaPor[ci] || 0) + r2(r2(num(l.base)) * num(l.iva_pct) / 100)); }
   for (const [ci, v] of Object.entries(ivaPor)) mov(ci, v, 0, 'IVA descontable');
   // Retenciones que practica la empresa: la cuenta del concepto escogido (naturaleza crédito).
   const R = c.retenciones || {};

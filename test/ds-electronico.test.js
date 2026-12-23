@@ -38,3 +38,11 @@ test('JSON del documento soporte y de la nota de ajuste para Factus', () => {
   assert.ok(erroresDS({ c: na, tercero, ref: ds, numeroRef: '' }).some(e => /validado/.test(e)));
   assert.deepEqual(erroresDS({ c: ds, tercero }), []);
 });
+test('nota de ajuste: IVA a la cuenta de devoluciones en compras de la tarifa (o la de compras)', () => {
+  const tar = [{ id: 'iva-19', tarifa: 19, cuenta_compra: '24080201', cuenta_dev_compra: '24080202' }];
+  const a = asientoCompra(na, {}, tar);
+  assert.equal(sum(a, m => m.cuenta === '24080202'), -9500);
+  assert.ok(!a.some(m => m.cuenta === '24080201'));
+  assert.equal(sum(asientoCompra(ds, {}, tar), m => m.cuenta === '24080201'), 19000);
+  assert.equal(sum(asientoCompra(na, {}, [{ ...tar[0], cuenta_dev_compra: '' }]), m => m.cuenta === '24080201'), -9500);
+});
