@@ -5592,13 +5592,14 @@ function vCompEditor(m, { id, tipo }) {
   const pintar = () => {
     $('lns').innerHTML = c.lineas.map((l, i) => `<tr data-i="${i}">
       <td data-l="Cuenta"><input data-k="cuenta" list="ctasComp" class="mono w-cod" value="${esc(l.cuenta)}" aria-label="Cuenta" autocomplete="off" placeholder="Código o nombre"><small class="hint" data-n="${i}">${esc(nomDe(l.cuenta))}</small></td>
-      <td data-l="Tercero"><select data-k="tercero_id" aria-label="Tercero" required><option value="">Escoge…</option>${terceros.map(t => `<option value="${t.id}" ${t.id === l.tercero_id ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></td>
+      <td data-l="Tercero"><select data-k="tercero_id" aria-label="Tercero" required><option value="">Escribe para buscar…</option>${[...S.d.terceros].sort((a, b) => a.nombre.localeCompare(b.nombre)).map(t => `<option value="${t.id}" ${t.id === l.tercero_id ? 'selected' : ''}>${esc(t.nombre)} · ${esc(fmtNit(t.numero))}</option>`).join('')}</select></td>
       ${ccCfg().activo ? `<td data-l="Centro de costo" class="c-cc" data-ccw="${i}">${selCC(l, i)}</td>` : ''}
       <td data-l="Detalle" class="c-desc"><input data-k="detalle" value="${esc(l.detalle)}" maxlength="200" aria-label="Detalle"></td>
       <td data-l="Documento cruce" class="c-cruce" data-cru="${i}">${celCruce(l, i)}</td>
       <td data-l="Débito"><input data-k="debito" type="number" min="0" step="0.01" class="r mono w-val" value="${num(l.debito) || ''}" aria-label="Débito"></td>
       <td data-l="Crédito"><input data-k="credito" type="number" min="0" step="0.01" class="r mono w-val" value="${num(l.credito) || ''}" aria-label="Crédito"></td>
       <td class="c-del"><button type="button" class="ghost" data-del="${i}" aria-label="Quitar línea">✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sin líneas.</td></tr>';
+    $('lns').querySelectorAll('select[data-k=tercero_id]').forEach(s => selectTercero(s, 'proveedor', t => `${t.nombre} · ${fmtNit(t.numero)}`));
     totales_();
   };
   const totales_ = () => {
@@ -5840,7 +5841,7 @@ function vCompraEditor(m, { id, tipo, tercero, ref }) {
     <div class="err" id="kErr" hidden></div>
     <div class="row end sticky-actions"><span class="spacer"></span><a class="btn ghost" href="${id ? '#/compra/' + id : '#/compras/' + tipo}">Cancelar</a><button type="submit" class="primary" id="kSave">Guardar y contabilizar</button></div>
   </form>`;
-  selectBuscable($('prv'));
+  selectTercero($('prv'), 'proveedor', t => `${t.nombre} · ${fmtNit(t.numero)}`);
   if (esCE) {
     c.lineas = (c.lineas || []).filter(l => l.cuenta || num(l.base)).map(l => ({ cuenta: l.cuenta || '', descripcion: l.descripcion || '', base: l.base || '' }));
     const pintarDir = () => {
@@ -6115,7 +6116,8 @@ function vProveedores(m) {
 
 // Convierte un <select> en un campo donde se escribe para buscar (nombre o NIT). El select sigue siendo el valor real.
 let nBuscable = 0;
-function selectBuscable(sel) {
+// opc.crear(texto) → { id, nombre } crea el registro cuando lo buscado no está en la lista (botón "Crear").
+function selectBuscable(sel, opc = {}) {
   if (!sel || sel._buscable) return; sel._buscable = true;
   const lid = 'sb' + (++nBuscable), inp = document.createElement('input');
   inp.type = 'search'; inp.className = 'sel-busca'; inp.autocomplete = 'off'; inp.setAttribute('list', lid);
@@ -6130,15 +6132,34 @@ function selectBuscable(sel) {
     const q = inp.value.trim().toLowerCase();
     if (!q) { inp.setCustomValidity(''); if (sel.value) { sel.value = ''; sel.dispatchEvent(new Event('change')); } return; }
     const ops = opciones(), o = ops.find(x => x.text.toLowerCase() === q) || (ops.filter(x => x.text.toLowerCase().includes(q)).length === 1 ? ops.find(x => x.text.toLowerCase().includes(q)) : null);
-    if (!o) { inp.setCustomValidity('Escoge uno de la lista.'); return; }
-    inp.setCustomValidity(''); inp.value = o.text;
-    if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change')); }
+    if (!o) { inp.setCustomValidity('Escoge uno de la lista.'); verCrear(); return; }
+    inp.setCustomValidity(''); inp.value = o.text; verCrear();
+    if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
   };
-  inp.addEventListener('input', () => { if (opciones().some(x => x.text === inp.value)) elegir(); });
+  // Lo escrito no está en la lista: botón para crearlo ahí mismo.
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ghost sm sb-crear'; btn.hidden = true;
+  const sinMatch = () => { const q = inp.value.trim().toLowerCase(); return q.length > 1 && !opciones().some(x => x.text.toLowerCase().includes(q)); };
+  const verCrear = () => { if (!opc.crear) return; const s = sinMatch(); btn.hidden = !s; if (s) btn.textContent = `+ Crear "${inp.value.trim().slice(0, 30)}"`; };
+  btn.onclick = async () => {
+    const r = await opc.crear(inp.value.trim()); if (!r) return;
+    if (![...sel.options].some(o => o.value === r.id)) sel.add(new Option(r.nombre, r.id));
+    sel.value = r.id; sync(); btn.hidden = true; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  inp.addEventListener('input', () => { if (opciones().some(x => x.text === inp.value)) elegir(); else verCrear(); });
   inp.addEventListener('change', elegir);
-  sel.addEventListener('change', sync);
+  sel.addEventListener('change', () => { sync(); verCrear(); });
   new MutationObserver(() => { llenar(); sync(); }).observe(sel, { childList: true });
-  sel.after(inp, dl); llenar(); sync();
+  sel.after(inp, dl); if (opc.crear) dl.after(btn); llenar(); sync();
+}
+// Buscador de terceros con "Crear" cuando no aparece: abre la ficha del tercero con lo escrito (nombre o número)
+// y, al guardarlo, queda escogido. modo: 'cliente' | 'proveedor'.
+function selectTercero(sel, modo = 'cliente', texto = t => t.nombre) {
+  selectBuscable(sel, { crear: q => new Promise(res => {
+    const digitos = q.replace(/[.\s-]/g, '');
+    const pre = /^\d{5,}$/.test(digitos) ? { numero: digitos } : { razon_social: q, nombre: q };
+    formTercero(pre, async t => { await cargarEmpresa(); res({ id: t.id, nombre: texto(t) }); }, modo);
+    $('dlg').addEventListener('close', () => res(null), { once: true });
+  }) });
 }
 
 /* ---------- Importar plantillas (datos descargados de la DIAN con el token) ---------- */
