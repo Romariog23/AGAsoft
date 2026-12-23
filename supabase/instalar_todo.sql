@@ -1,5 +1,5 @@
 -- AGAsoft: instalación completa en un proyecto NUEVO de Supabase (solo estructura, sin datos).
--- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 053_plan_base.sql).
+-- Generado con: node scripts/armar-instalacion.mjs  (no editar a mano; se arma con schema.sql + 002_departamento.sql … 054_eliminar_terceros.sql).
 -- Cómo usarlo: Supabase › SQL Editor › New query › pegar todo › Run. Se puede volver a correr sin perder datos.
 -- Después: registrarse en la app; el PRIMER usuario que se registra queda como administrador.
 
@@ -4170,6 +4170,42 @@ select 'Base', 0, true, null, null, null, null, null,
   '{"*": false, "contables": true, "informes": true, "conciliacion": true, "activos": true, "cierre": true, "nomina": true, "nominae": true}'::jsonb,
   'Ventas, compras, contabilidad, nómina electrónica, informes y configuración, con documentos electrónicos.', false, 5
 where not exists (select 1 from public.planes where lower(nombre) = 'base');
+
+notify pgrst, 'reload schema';
+
+/* ======================================================================
+   054_eliminar_terceros.sql
+   ====================================================================== */
+-- 054: eliminar terceros sin movimientos (Romario, 2026-12-23).
+-- La app deja eliminar un tercero (cliente, proveedor o persona) solo si no aparece en ningún registro de la empresa:
+-- documentos, compras, comprobantes, nómina, empleados, cotizaciones, inventario, operación, bancos, activos, ni en la
+-- configuración de la empresa (por ejemplo el operador de PILA). Este disparador hace la misma revisión en la base,
+-- incluso dentro de las líneas guardadas como jsonb, que las llaves foráneas no cubren.
+-- Correr una vez en Supabase › SQL Editor. Se puede correr más de una vez.
+
+create or replace function public.terceros_antes_de_borrar() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  t text; usado boolean;
+  clave text := '%' || old.id::text || '%';
+begin
+  if exists (select 1 from empresas e where e.id = old.empresa_id and e.contabilidad::text like clave) then
+    raise exception 'No se puede eliminar: el tercero está en la configuración de la empresa.';
+  end if;
+  for t in
+    select c.table_name from information_schema.columns c
+    join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name and x.table_type = 'BASE TABLE'
+    where c.table_schema = 'public' and c.column_name = 'empresa_id' and c.table_name not in ('terceros', 'miembros', 'empresas')
+  loop
+    execute format('select exists (select 1 from public.%I r where r.empresa_id = $1 and r::text like $2)', t) into usado using old.empresa_id, clave;
+    if usado then raise exception 'No se puede eliminar: el tercero tiene movimientos o registros (%).', t; end if;
+  end loop;
+  return old;
+end $$;
+
+drop trigger if exists terceros_antes_de_borrar on public.terceros;
+create trigger terceros_antes_de_borrar before delete on public.terceros
+  for each row execute function public.terceros_antes_de_borrar();
 
 notify pgrst, 'reload schema';
 

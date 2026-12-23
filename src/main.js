@@ -1734,10 +1734,25 @@ function partesDe(t) {
   const [n1, n2, a1, a2] = w.length >= 4 ? [w[0], w[1], w[2], w.slice(3).join(' ')] : w.length === 3 ? [w[0], '', w[1], w[2]] : [w[0], '', w[1] || '', ''];
   return { ...t, primer_nombre: n1, segundo_nombre: n2, primer_apellido: a1, segundo_apellido: a2 };
 }
+// Dónde se usa un tercero: cualquier registro de la empresa (documentos, compras, comprobantes, nómina, empleados,
+// inventario, operación, bancos, activos...) o la configuración que lo nombre. Sin usos, se puede eliminar.
+const USOS_TERCERO = { documentos: 'facturas, notas o recibos', compras: 'compras o egresos', comprobantes: 'comprobantes', empleados: 'empleados', nominas: 'nóminas', nominas_e: 'nómina electrónica', cotizaciones: 'cotizaciones', inventario_docs: 'ajustes o traslados de inventario', op_registros: 'registros de operación', op_cortes: 'cortes de operación', op_elementos: 'elementos de operación', op_tarifas: 'tarifas de operación', activos: 'activos fijos', movimientos_banco: 'movimientos del banco', conciliaciones: 'conciliaciones' };
+function usosTercero(id) {
+  if (!id || !S.d) return [];
+  const u = [];
+  for (const [k, l] of Object.entries(S.d)) {
+    if (k === 'terceros' || k === 'miembros' || !Array.isArray(l)) continue;
+    const n = l.filter(r => r && JSON.stringify(r).includes(id)).length;
+    if (n) u.push(`${n} en ${USOS_TERCERO[k] || k}`);
+  }
+  if (JSON.stringify(emp()?.contabilidad || {}).includes(id)) u.push('la configuración de la empresa');
+  return u;
+}
 function formTercero(t = {}, despues, modo = 'cliente') {
   const prov = modo === 'proveedor', empl = modo === 'empleado';
   const quien = prov ? 'proveedor' : empl ? 'empleado' : 'cliente';
   const esProv = t.id ? !!t.es_proveedor : prov, esCli = t.id ? t.es_cliente !== false : !prov && !empl;
+  const usos = usosTercero(t.id);
   const f = dialogo(`<h2>${t.id ? `Editar ${quien}` : `Nuevo ${quien}`}</h2>
     <div class="grid2">${campoSel('tipo_id', 'Tipo de documento', TIPOS_ID.map(([k, n]) => [k, SIGLA_ID[k] === n ? n : `${SIGLA_ID[k]} · ${n}`]), t.tipo_id || '31')}${campoNit('numero', 'Número', t.numero, t.dv)}</div>
     ${campoSel('tipo_persona', 'Tipo de persona', [['juridica', 'Persona jurídica'], ['natural', 'Persona natural']], t.tipo_persona || personaDe('', t, t.tipo_id || '31'))}
@@ -1761,7 +1776,14 @@ function formTercero(t = {}, despues, modo = 'cliente') {
       ${campo('ret_compra_iva_pct', 'ReteIVA % (del IVA)', num(t.ret_compra_iva_pct) || '', 'type="number" min="0" max="100" step="0.001"')}
       ${campo('ret_compra_ica_milaje', 'ReteICA por mil', num(t.ret_compra_ica_milaje) || '', 'type="number" min="0" max="100" step="0.001"')}</div>
       <p class="hint">Se proponen en cada factura de este proveedor y se pueden cambiar.</p></fieldset>
-    ${pie()}`, async fd => {
+    ${t.id ? (usos.length ? `<p class="hint">No se puede eliminar porque tiene movimientos: ${esc(usos.join(', '))}.</p>` : '<div class="row"><button value="del" formnovalidate class="ghost">Eliminar tercero</button><span class="hint">No tiene movimientos.</span></div>') : ''}
+    ${pie()}`, async (fd, btn) => {
+    if (btn === 'del') {
+      if (usosTercero(t.id).length) throw new Error('No se puede eliminar: el tercero ya tiene movimientos.');
+      try { await store.remove('terceros', t.id); }
+      catch (e) { throw /foreign key|llave|movimientos|registros|configuración/i.test(e.message) ? new Error(/No se puede/.test(e.message) ? e.message : 'No se puede eliminar: el tercero tiene movimientos o registros.') : e; }
+      await cargarEmpresa(); if (terc(t.id)) throw new Error('No se pudo eliminar. Revisa que tengas permiso para editar esta empresa.'); toast(`${t.nombre} eliminado.`); route(); return;
+    }
     const tipo = fd.get('tipo_id'); let numero = String(fd.get('numero')).trim(), dv = null;
     if (tipo === '31') { const p = parseNit(numero); if (p.error) throw new Error(p.error); numero = p.nit; dv = p.dv; }
     else { numero = numero.replace(/[.\s]/g, ''); if (!/^[0-9A-Za-z-]{3,20}$/.test(numero)) throw new Error('Revisa el número de documento.'); }
