@@ -1009,7 +1009,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
     doc = { empresa_id: S.eid, tipo, fecha: hoy(), tercero_id: t?.id || '', forma_pago: t?.plazo_dias > 0 ? 'credito' : 'contado', vence: t?.plazo_dias > 0 ? sumarDias(hoy(), t.plazo_dias) : '', medio_pago: 'transferencia', ref_id: f?.tipo === 'FV' && (tipo === 'NC' || tipo === 'ND') ? f.id : '', concepto: tipo === 'NC' ? '1' : tipo === 'ND' ? '4' : '', observaciones: '', anticipo: 0, ...retDe(t) };
     // Clase de la factura: la que se pidió; si no, normal salvo que solo exista numeración electrónica. Las notas heredan la de su factura.
     const numFV = el => S.d.numeraciones.some(x => x.tipo === 'FV' && x.activa && !!x.electronica === el);
-    doc.electronica = tipo === 'FV' ? (!facturaNormal() || (clase ? clase === 'electronica' : !numFV(false) && numFV(true))) : (tipo === 'NC' || tipo === 'ND') ? !!f?.electronica : false;
+    doc.electronica = tipo === 'FV' ? (!facturaNormal() || (clase ? clase === 'electronica' : !numFV(false) && numFV(true))) : (tipo === 'NC' || tipo === 'ND') ? notaElectronica(f) : false;
     if (f && tipo !== 'RC') Object.assign(doc, { retefuente_pct: num(f.retefuente_pct), reteiva_pct: num(f.reteiva_pct), reteica_milaje: num(f.reteica_milaje) });
     items = tipo === 'NC' && f ? lineasNC(f.id) : tipo === 'RC' ? [] : [nuevoItem()];
     apl = tipo === 'RC' && f ? [{ factura_id: f.id, valor: Math.max(0, saldoDe(f.id)) }] : [];
@@ -1031,7 +1031,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
   // Documento ya guardado (con número) que el dueño está editando: conserva su número.
   const editando = !!id && doc.estado === 'emitido';
   // Solo los electrónicos tienen borrador y se emiten; los demás contabilizan al guardar.
-  const esElec = () => tipo === 'FV' ? !!doc.electronica : esNota ? !!docById(($('ref') && $('ref').value) || doc.ref_id)?.electronica : false;
+  const esElec = () => tipo === 'FV' ? !!doc.electronica : esNota ? notaElectronica(docById(($('ref') && $('ref').value) || doc.ref_id)) : false;
   const clientes = [...S.d.terceros].filter(t => t.es_cliente !== false || t.id === doc.tercero_id).sort((a, b) => a.nombre.localeCompare(b.nombre));
   m.innerHTML = `<header class="vhead"><div><h2>${editando ? `Editar ${esc(nomDoc(doc))}` : `${id ? 'Editar' : 'Nueva'} ${T.nombre.toLowerCase()}`}${tipo === 'FV' && !editando ? ` <span id="claseTag">${claseTag(doc)}</span>` : ''}</h2><p class="sub" id="edSub"></p></div></header>
   ${['FV', 'NC', 'ND'].includes(tipo) ? avisoFe() : ''}
@@ -1325,7 +1325,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
     calcular();
     if (!doc.tercero_id) return errEd('Escoge el cliente.');
     const msg = validarEmision(); if (msg) return errEd(msg);
-    if (esNota) doc.electronica = !!docById(doc.ref_id)?.electronica;
+    if (esNota) doc.electronica = notaElectronica(docById(doc.ref_id));
     if (doc.retenciones?.excedente) { const { excedente: _e, ...r } = doc.retenciones; doc.retenciones = r; }
     if (editando) {
       $('emitB').disabled = true;
@@ -1588,6 +1588,9 @@ const facturaNormal = () => emp()?.contabilidad?.factura_normal === true;
 // Habilitada = la empresa ya superó el set de pruebas de la DIAN. Antes de eso no se emiten documentos electrónicos.
 const feHabilitada = () => emp()?.contabilidad?.fe_habilitada === true;
 const envios = docId => (S.d?.fe_envios || []).filter(e => e.documento_id === docId).sort((a, b) => (b.creado_en || '').localeCompare(a.creado_en || ''));
+// Una nota crédito o débito es electrónica solo si su factura es electrónica Y la DIAN ya la validó desde AGAsoft.
+// Las facturas normales, las importadas de otro programa y las electrónicas sin validar llevan notas normales (sin DIAN).
+const notaElectronica = f => !!f?.electronica && envios(f.id).some(envioValidado);
 const envioAceptado = docId => envios(docId).find(e => e.estado === 'aceptado');
 // Documento soporte y nota de ajuste: sus envíos van con compra_id.
 const enviosCompra = cid => (S.d?.fe_envios || []).filter(e => e.compra_id === cid).sort((a, b) => (b.creado_en || '').localeCompare(a.creado_en || ''));
