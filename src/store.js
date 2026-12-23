@@ -99,7 +99,7 @@ function localStore({ publico = false } = {}) {
       const d = db.documentos.find(x => x.id === id);
       if (d) revisarBloqueo('documentos', { ...d, estado: 'emitido' }, null, db.empresas.find(e => e.id === d.empresa_id)?.bloqueado_hasta);
       if (!d || d.estado !== 'borrador') throw new Error('El documento ya no es un borrador.');
-      if (d.tipo === 'NC' || d.tipo === 'ND') d.electronica = !!db.documentos.find(x => x.id === d.ref_id)?.electronica;
+      if (d.tipo === 'NC' || d.tipo === 'ND') d.electronica = !!db.documentos.find(x => x.id === d.ref_id)?.electronica && (db.fe_envios || []).some(e => e.documento_id === d.ref_id && envioValidado(e));
       if (d.tipo === 'RC') d.electronica = false;
       // Sin numeración para un documento que no es electrónico: se crea una desde el 1.
       if (!d.electronica && !db.numeraciones.some(x => x.empresa_id === d.empresa_id && x.tipo === d.tipo && x.activa && (d.tipo !== 'FV' || !x.electronica)))

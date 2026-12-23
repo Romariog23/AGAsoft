@@ -129,7 +129,7 @@ const TIPOS = {
 // Conceptos de corrección (Anexo técnico de facturación electrónica, tabla 13.2.4/13.2.5).
 const CONCEPTOS_NC = [
   ['1', 'Devolución de parte de los bienes; no aceptación de partes del servicio'],
-  ['2', 'Anulación de la factura electrónica'],
+  ['2', 'Anulación de la factura'],
   ['3', 'Rebaja o descuento parcial o total'],
   ['4', 'Ajuste de precio'],
   ['5', 'Descuento comercial por pronto pago'],
