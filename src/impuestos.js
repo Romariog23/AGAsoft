@@ -42,7 +42,8 @@ export function tarifasIva(contab) {
 // Cuenta del IVA de una tarifa (la propia o la de los parámetros).
 export function cuentaIva(tarifas, pct, uso, P) {
   const t = (tarifas || []).find(x => num(x.tarifa) === num(pct));
-  const c = String((uso === 'compra' ? t?.cuenta_compra : t?.cuenta_venta) || '').trim();
+  // Nota crédito: su propia cuenta si la tarifa la tiene; si no, la de ventas.
+  const c = String((uso === 'compra' ? t?.cuenta_compra : uso === 'nc' ? t?.cuenta_nc || t?.cuenta_venta : t?.cuenta_venta) || '').trim();
   return c || (uso === 'compra' ? P.iva_descontable : P.iva);
 }
 

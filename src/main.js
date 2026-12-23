@@ -57,6 +57,9 @@ const emp = () => S.empresas.find(e => e.id === S.eid) || null;
 const terc = id => S.d?.terceros.find(t => t.id === id);
 const docById = id => S.d?.documentos.find(d => d.id === id);
 const itemsDe = id => (S.d?.items || []).filter(i => i.documento_id === id).sort((a, b) => a.orden - b.orden);
+// Líneas de la factura copiadas a una nota crédito: cada una con la cuenta de devolución (la del producto o la de la empresa),
+// no con la cuenta de ingreso que tenía en la factura. Se puede cambiar en la columna Cuenta.
+const lineasNC = id => itemsDe(id).map(i => ({ ...i, id: undefined, documento_id: undefined, cuenta: a8(S.d.productos.find(p => p.id === i.producto_id)?.cuenta_devolucion || param().devoluciones) }));
 const aplDe = id => (S.d?.aplicaciones || []).filter(a => a.recibo_id === id);
 const numDoc = d => d.numero ? `${d.prefijo || ''}${d.prefijo ? ' ' : ''}${d.numero}` : 'Borrador';
 const nomDoc = d => `${TIPOS[d.tipo].corto} ${numDoc(d)}`;
@@ -1008,7 +1011,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
     const numFV = el => S.d.numeraciones.some(x => x.tipo === 'FV' && x.activa && !!x.electronica === el);
     doc.electronica = tipo === 'FV' ? (!facturaNormal() || (clase ? clase === 'electronica' : !numFV(false) && numFV(true))) : (tipo === 'NC' || tipo === 'ND') ? !!f?.electronica : false;
     if (f && tipo !== 'RC') Object.assign(doc, { retefuente_pct: num(f.retefuente_pct), reteiva_pct: num(f.reteiva_pct), reteica_milaje: num(f.reteica_milaje) });
-    items = tipo === 'NC' && f ? itemsDe(f.id).map(i => ({ ...i, id: undefined, documento_id: undefined })) : tipo === 'RC' ? [] : [nuevoItem()];
+    items = tipo === 'NC' && f ? lineasNC(f.id) : tipo === 'RC' ? [] : [nuevoItem()];
     apl = tipo === 'RC' && f ? [{ factura_id: f.id, valor: Math.max(0, saldoDe(f.id)) }] : [];
   }
   const T = TIPOS[tipo], esNota = tipo === 'NC' || tipo === 'ND', esRC = tipo === 'RC';
@@ -1197,7 +1200,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
         if (!$('cli').value) { $('cli').value = f.tercero_id; }
         Object.assign(doc, { retefuente_pct: num(f.retefuente_pct), reteiva_pct: num(f.reteiva_pct), reteica_milaje: num(f.reteica_milaje) });
         $('rf').value = num(f.retefuente_pct) || ''; $('ri').value = num(f.reteiva_pct) || ''; $('rica').value = num(f.reteica_milaje) || ''; syncRet('venta', RET_V);
-        if (tipo === 'NC') items = itemsDe(f.id).map(i => ({ ...i, id: undefined, documento_id: undefined }));
+        if (tipo === 'NC') items = lineasNC(f.id);
         pintarRef(); pintarItems();
       }
       calcular();
@@ -1205,7 +1208,7 @@ function vEditor(m, { id, tipo, ref, tercero, clase }) {
     $('con').onchange = () => {
       doc.concepto = $('con').value;
       const f = docById(doc.ref_id);
-      if (tipo === 'NC' && doc.concepto === '2' && f) items = itemsDe(f.id).map(i => ({ ...i, id: undefined, documento_id: undefined }));
+      if (tipo === 'NC' && doc.concepto === '2' && f) items = lineasNC(f.id);
       pintarItems(); calcular();
       m.querySelector('.vhead #addIt')?.toggleAttribute('hidden', doc.concepto === '2');
     };
@@ -4609,9 +4612,9 @@ function formRetencion(c, todos, guardar) {
 function vTarifasIva(m) {
   const P = param(), ts = tarifasIva(emp()?.contabilidad);
   m.innerHTML = `<header class="vhead"><div><h2>Tarifas de IVA</h2><p class="sub">Las tarifas que se escogen en los productos y en cada línea de las facturas de venta y de compra.</p></div><button class="primary" id="nt">Nueva tarifa</button></header>
-    <section class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarifa</th><th class="r">%</th><th>Cuenta en ventas</th><th>Cuenta en compras</th><th class="r">Productos</th><th></th></tr></thead><tbody>
+    <section class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarifa</th><th class="r">%</th><th>Cuenta en ventas</th><th>Cuenta en notas crédito</th><th>Cuenta en compras</th><th class="r">Productos</th><th></th></tr></thead><tbody>
     ${ts.map(t => { const n = S.d.productos.filter(p => num(p.iva_pct) === num(t.tarifa)).length; return `<tr><td><b>${esc(t.nombre)}</b></td><td class="r mono">${num(t.tarifa)}%</td>
-      <td class="mono">${esc(t.cuenta_venta || P.iva)} <span class="muted">${esc(nomCta(t.cuenta_venta || P.iva))}</span></td><td class="mono">${esc(t.cuenta_compra || P.iva_descontable)} <span class="muted">${esc(nomCta(t.cuenta_compra || P.iva_descontable))}</span></td>
+      <td class="mono">${esc(t.cuenta_venta || P.iva)} <span class="muted">${esc(nomCta(t.cuenta_venta || P.iva))}</span></td><td class="mono">${t.cuenta_nc ? `${esc(t.cuenta_nc)} <span class="muted">${esc(nomCta(t.cuenta_nc))}</span>` : '<span class="muted">La de ventas</span>'}</td><td class="mono">${esc(t.cuenta_compra || P.iva_descontable)} <span class="muted">${esc(nomCta(t.cuenta_compra || P.iva_descontable))}</span></td>
       <td class="r">${n}</td><td class="r nowrap"><button class="sm" data-et="${t.id}">Editar</button><button class="sm ghost" data-bt="${t.id}">Quitar</button></td></tr>`; }).join('')}</tbody></table></div></section>
     <p class="hint">Si una tarifa no tiene cuenta propia, usa la de la empresa (Plan de cuentas › Cuentas de la empresa): ${P.iva} en ventas y ${P.iva_descontable} en compras.</p>`;
   const guardar = async lista => { await guardarContab('tarifas_iva', lista); vTarifasIva(m); };
@@ -4622,13 +4625,14 @@ function vTarifasIva(m) {
         <div><label for="ft_p">Tarifa %</label><input id="ft_p" name="tarifa" type="number" min="0" max="100" step="0.01" class="mono" required value="${t.tarifa ?? ''}"></div></div>
       <div class="grid2"><div><label for="ft_v">Cuenta en ventas</label><input id="ft_v" name="cuenta_venta" list="ctasT" class="mono" value="${esc(t.cuenta_venta || '')}" autocomplete="off" placeholder="${P.iva}"></div>
         <div><label for="ft_c">Cuenta en compras</label><input id="ft_c" name="cuenta_compra" list="ctasT" class="mono" value="${esc(t.cuenta_compra || '')}" autocomplete="off" placeholder="${P.iva_descontable}"></div></div>
-      <datalist id="ctasT">${optsLista(ctas)}</datalist><p class="hint">Vacías = las de la empresa.</p>${pie()}`, async fd => {
+      <div class="grid2"><div><label for="ft_nc">Cuenta en notas crédito de venta</label><input id="ft_nc" name="cuenta_nc" list="ctasT" class="mono" value="${esc(t.cuenta_nc || '')}" autocomplete="off" placeholder="La de ventas"></div><div></div></div>
+      <datalist id="ctasT">${optsLista(ctas)}</datalist><p class="hint">Vacías = las de la empresa. La de notas crédito vacía = la misma de ventas.</p>${pie()}`, async fd => {
       const nombre = String(fd.get('nombre') || '').trim(), tarifa = num(fd.get('tarifa'));
       if (!nombre) throw new Error('Escribe el nombre de la tarifa.');
       if (tarifa < 0 || tarifa > 100) throw new Error('La tarifa debe estar entre 0 y 100.');
       if (ts.some(x => x.id !== t.id && num(x.tarifa) === tarifa)) throw new Error(`Ya existe una tarifa del ${tarifa} %.`);
       const cta = k => { const v = String(fd.get(k) || '').trim().split(' ')[0]; if (v && (!esAuxiliar(v) || !idxCuentas()[v])) throw new Error(`La cuenta ${v} no es auxiliar o no existe.`); return v; };
-      const nueva = { id: t.id || `iva-${Date.now().toString(36)}`, nombre, tarifa, cuenta_venta: cta('cuenta_venta'), cuenta_compra: cta('cuenta_compra') };
+      const nueva = { id: t.id || `iva-${Date.now().toString(36)}`, nombre, tarifa, cuenta_venta: cta('cuenta_venta'), cuenta_compra: cta('cuenta_compra'), cuenta_nc: cta('cuenta_nc') };
       await guardar(t.id ? ts.map(x => x.id === t.id ? nueva : x) : [...ts, nueva]); toast('Tarifa guardada.');
     });
   };
