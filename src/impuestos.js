@@ -42,9 +42,10 @@ export function tarifasIva(contab) {
 // Cuenta del IVA de una tarifa (la propia o la de los parámetros).
 export function cuentaIva(tarifas, pct, uso, P) {
   const t = (tarifas || []).find(x => num(x.tarifa) === num(pct));
-  // Nota crédito: su propia cuenta si la tarifa la tiene; si no, la de ventas.
-  const c = String((uso === 'compra' ? t?.cuenta_compra : uso === 'nc' ? t?.cuenta_nc || t?.cuenta_venta : t?.cuenta_venta) || '').trim();
-  return c || (uso === 'compra' ? P.iva_descontable : P.iva);
+  // Devoluciones (nota crédito en ventas, nota de ajuste en compras): su propia cuenta si la tarifa la tiene; si no, la normal.
+  const c = String((uso === 'compra' ? t?.cuenta_compra : uso === 'dev_compra' ? t?.cuenta_dev_compra || t?.cuenta_compra
+    : uso === 'nc' ? t?.cuenta_nc || t?.cuenta_venta : t?.cuenta_venta) || '').trim();
+  return c || (uso === 'compra' || uso === 'dev_compra' ? P.iva_descontable : P.iva);
 }
 
 // Tarifa que aplica un concepto según la base: si la base no llega a la base mínima, no se retiene.

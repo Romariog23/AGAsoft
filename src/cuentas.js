@@ -43,7 +43,7 @@ export const inactiva = (codigo, idx) => { for (let n = String(codigo).length; n
 export function usosCuenta(codigo, { contab = {}, productos = [], bodegas = [], retenciones = [], formas = [] } = {}) {
   const out = [], P = parametrosDe(contab);
   for (const [k, [, nombre]] of Object.entries(PARAMETROS)) if (P[k] === codigo) out.push(`Parámetro: ${nombre}`);
-  for (const t of tarifasIva(contab)) if (t.cuenta_venta === codigo || t.cuenta_compra === codigo || t.cuenta_nc === codigo) out.push(`Tarifa de IVA: ${t.nombre}`);
+  for (const t of tarifasIva(contab)) if (t.cuenta_venta === codigo || t.cuenta_compra === codigo || t.cuenta_nc === codigo || t.cuenta_dev_compra === codigo) out.push(`Tarifa de IVA: ${t.nombre}`);
   for (const p of productos) if (p.activo !== false && [p.cuenta_ingreso, p.cuenta_devolucion, p.cuenta_costo].includes(codigo)) out.push(`Producto: ${p.nombre}`);
   for (const b of bodegas) if (b.cuenta === codigo) out.push(`Bodega: ${b.nombre}`);
   for (const r of retenciones) if (r.cuenta === codigo) out.push(`Retención: ${r.nombre}`);
